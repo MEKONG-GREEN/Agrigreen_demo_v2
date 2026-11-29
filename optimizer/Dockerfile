@@ -16,7 +16,10 @@ RUN set -eux; \
     done; \
     zlib_version="$(dpkg-query -W -f='${Version}' zlib1g)"; \
     dpkg --compare-versions "$zlib_version" ge '1:1.3.dfsg+really1.3.1-1+deb13u1'; \
-    echo "zlib1g=$zlib_version";     zstd_version="$(dpkg-query -W -f='${Version}' libzstd1)";     dpkg --compare-versions "$zstd_version" ge '1.5.7+dfsg-1+deb13u1';     echo "libzstd1=$zstd_version"; \
+    echo "zlib1g=$zlib_version"; \
+    zstd_version="$(dpkg-query -W -f='${Version}' libzstd1)"; \
+    dpkg --compare-versions "$zstd_version" ge '1.5.7+dfsg-1+deb13u1'; \
+    echo "libzstd1=$zstd_version"; \
     rm -rf /var/lib/apt/lists/*
 
 FROM base AS build
