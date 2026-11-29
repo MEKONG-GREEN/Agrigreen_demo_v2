@@ -3392,6 +3392,10 @@ export interface paths {
          *     `scope_node_ref`). `intra_platform` (đọc tại chỗ qua `k_ref.share_scope`, có hiệu lực từ W4.2): KHÔNG `kinds`;
          *     bắt buộc `module_table` (`<module>:<share>` có trong `shares` của module chủ — sai → 422 `party.share_table_not_shared`),
          *     `scope_node_ref` (Nút đang hoạt động của tenant bên cấp), `purpose_code`, `basis_ref` (mã thỏa thuận chia sẻ).
+         *
+         *     Hồ sơ HTX theo nhóm trường (NDC-SHARE-FIELD-SCOPE, ADR-0061 phụ lục A): `kinds = [htx_profile]` (không kèm loại
+         *     khác), bắt buộc `field_subject_ref`, `field_groups`, `purpose_code`, `basis_ref`. Bên nhận đọc qua
+         *     `GET /v1/shared/htx-profiles`. Phạm vi trường không đổi sau đề xuất (đổi = cấp quyền mới).
          */
         post: operations["proposeShareGrant"];
         delete?: never;
@@ -6160,7 +6164,7 @@ export interface components {
             bound_at: string;
         };
         /** @enum {string} */
-        ShareKind: "cooperative_directory" | "plot_directory" | "season_harvest_dates" | "htx_collection_responses" | "waterway_routes" | "valve_hub" | "valve_collection" | "valve_mrv_evidence" | "dp_collection_volume" | "dp_hub_capacity" | "dp_mrv_package_status";
+        ShareKind: "cooperative_directory" | "plot_directory" | "season_harvest_dates" | "htx_collection_responses" | "waterway_routes" | "valve_hub" | "valve_collection" | "valve_mrv_evidence" | "dp_collection_volume" | "dp_hub_capacity" | "dp_mrv_package_status" | "htx_profile";
         ShareGrant: {
             /** Format: uuid */
             id: string;
@@ -6206,6 +6210,13 @@ export interface components {
              * @description Hạn rà soát kế tiếp (chỉ cấp phép đang hiệu lực)
              */
             review_due_at: string | null;
+            /**
+             * Format: uuid
+             * @description Nút HTX của cấp quyền htx_profile
+             */
+            field_subject_ref: string | null;
+            /** @description Nhóm trường của cấp quyền htx_profile (rỗng với loại khác) */
+            field_groups: ("profile" | "production" | "representative" | "plots")[];
         };
         /**
          * @description ADR-0030 mục 3: intra_platform = đọc tại chỗ qua share_scope; partner = MKG/bên thứ ba (ADR-0020)
@@ -13779,6 +13790,13 @@ export interface operations {
                     purpose_code?: string;
                     /** @description Mã thỏa thuận chia sẻ — căn cứ (bắt buộc với intra_platform) */
                     basis_ref?: string;
+                    /**
+                     * Format: uuid
+                     * @description Chỉ loại htx_profile (bắt buộc): Nút HTX đang hoạt động của bên cấp
+                     */
+                    field_subject_ref?: string;
+                    /** @description Chỉ loại htx_profile (bắt buộc, ≥ 1): nhóm trường của phụ lục A ADR-0061 */
+                    field_groups?: ("profile" | "production" | "representative" | "plots")[];
                 };
             };
         };
