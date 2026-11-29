@@ -49,6 +49,7 @@ roles:
   - vault_eraser
   - vault_pubkey_sync
   - kn_anchor_sync # tài khoản dịch vụ bộ nối App KN: /v1/connector/htx-anchors (#316, ADR-0061)
+  - htx_anchor_sync # tài khoản dịch vụ hệ HTX: tra MST, nhận quyền ở /v1/connector/htx-anchors (#316; realm htx ở #323)
 landing: # web-ops homeFor: mục đầu tiên vai thấy
   platform_admin: /
   account_admin: /quan-tri/tai-khoan

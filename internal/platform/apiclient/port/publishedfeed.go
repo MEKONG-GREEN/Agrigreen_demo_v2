@@ -23,7 +23,7 @@ const FeedPriceBoardDaily = "price_board_daily"
 const EnvPricePublishers = "AG_INTEGRATION_PRICE_PUBLISHERS"
 
 // FeedHTXAnchorClaims là tập neo HTX đã nhận quyền (NDC-ANCHOR-SERVICE #316, ADR-0061 mục 2 bước 3 — hợp đồng
-// contracts/integration/feeds/htx_anchor_claims.v1.json; nguồn pf/cooperative).
+// contracts/integration/feeds/htx_anchor_claims.v1.json; nguồn sổ định danh ở lõi pf/party).
 const FeedHTXAnchorClaims = "htx_anchor_claims"
 
 // EnvAnchorPublishers: tenant lưu ký neo HTX phát vào htx_anchor_claims, cùng dạng EnvPricePublishers. Rỗng → không dựng.

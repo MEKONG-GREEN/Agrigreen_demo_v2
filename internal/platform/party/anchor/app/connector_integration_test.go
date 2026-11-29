@@ -1,9 +1,9 @@
 package app
 
-// NDC-ANCHOR-SERVICE (#316, ADR-0061 mục 2 bước 1–3) trên PostgreSQL thật, vai r_cooperative như gốc lắp ráp:
+// NDC-ANCHOR-SERVICE (#316, ADR-0061 mục 2 bước 1–3, bổ sung 30/11) trên PostgreSQL thật, vai r_party như gốc lắp ráp:
 // tài khoản dịch vụ App KN tạo neo tạm (created_by = kn, khóa idempotency), tra theo MST, trùng MST → 409 kèm
-// existing_anchor_id, mỗi lời gọi một dòng vết kiểm toán, không gọi được use case khác; nhận quyền phát đúng một sự kiện
-// pf.cooperative.htx_anchor.claimed; nguồn feed htx_anchor_claims khớp hợp đồng tích hợp.
+// existing_anchor_id; tài khoản dịch vụ App HTX tra MST và nhận quyền; mỗi lời gọi một dòng vết kiểm toán; mỗi vai không
+// gọi được use case khác; nhận quyền phát đúng một sự kiện pf.party.htx_anchor.claimed; feed htx_anchor_claims khớp hợp đồng.
 
 import (
 	"context"
@@ -15,10 +15,8 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/MEKONG-GREEN/Agrigreen_demo_v2/contracts/integration"
-	apiclientport "github.com/MEKONG-GREEN/Agrigreen_demo_v2/internal/platform/apiclient/port"
-	"github.com/MEKONG-GREEN/Agrigreen_demo_v2/internal/platform/cooperative/anchor/domain"
-	"github.com/MEKONG-GREEN/Agrigreen_demo_v2/internal/platform/cooperative/anchor/store"
-	"github.com/MEKONG-GREEN/Agrigreen_demo_v2/internal/platform/cooperative/port"
+	"github.com/MEKONG-GREEN/Agrigreen_demo_v2/internal/platform/party/anchor/domain"
+	"github.com/MEKONG-GREEN/Agrigreen_demo_v2/internal/platform/party/anchor/store"
 	partyport "github.com/MEKONG-GREEN/Agrigreen_demo_v2/internal/platform/party/port"
 	"github.com/MEKONG-GREEN/Agrigreen_demo_v2/internal/shared/authz"
 	"github.com/MEKONG-GREEN/Agrigreen_demo_v2/internal/shared/ids"
@@ -52,12 +50,19 @@ func (r *sqlRegistrar) RegisterCooperative(_ context.Context, in partyport.Coope
 }
 
 // svcAccount là token client credentials của bộ nối App KN: chỉ vai kn_anchor_sync, không MFA.
+// htxAccount là token client credentials của hệ HTX: chỉ vai htx_anchor_sync, không MFA.
+func (f *fx) htxAccount() (context.Context, uuid.UUID) {
+	actor := ids.New()
+	p := authz.Principal{ActorRef: actor, TenantID: f.tid, Roles: []string{partyport.RoleHTXAnchorSync}}
+	return tenant.WithID(authz.WithPrincipal(context.Background(), p), f.tid), actor
+}
+
 // org_ref là Nút công tác (TTKN tỉnh) của tài khoản dịch vụ.
 func (f *fx) svcAccount() (context.Context, uuid.UUID, uuid.UUID) {
 	actor, org := ids.New(), ids.New()
 	f.exec(`INSERT INTO pf_party.org (tenant_id, ref, kind, code, name, admin_unit_code, last_event_id, last_seq)
 	  VALUES ($1, $2, 'ttkn_province', $3, 'TTKN tỉnh', '30', gen_random_uuid(), 1)`, f.tid, org, "T"+org.String()[24:])
-	p := authz.Principal{ActorRef: actor, TenantID: f.tid, OrgRef: org, Roles: []string{port.RoleAnchorSync}}
+	p := authz.Principal{ActorRef: actor, TenantID: f.tid, OrgRef: org, Roles: []string{partyport.RoleAnchorSync}}
 	return tenant.WithID(authz.WithPrincipal(context.Background(), p), f.tid), actor, org
 }
 
@@ -72,7 +77,7 @@ type auditRow struct {
 func (f *fx) audit() []auditRow {
 	f.t.Helper()
 	rows, err := f.admin.Query(context.Background(), `SELECT operation, outcome, mst, anchor_id, actor_ref, idem_key
-	  FROM pf_coop.htx_anchor_connector_call WHERE tenant_id = $1 ORDER BY id`, f.tid)
+	  FROM pf_party.htx_anchor_connector_call WHERE tenant_id = $1 ORDER BY id`, f.tid)
 	if err != nil {
 		f.t.Fatal(err)
 	}
@@ -106,7 +111,7 @@ func TestConnectorCreateLookupAudit_NDC316(t *testing.T) {
 	key := "kn-" + ids.New().String()
 	in := ConnectorCreateInput{Name: "HTX Bộ nối", CommuneCode: "30001", MST: "1600 123-456", IdemKey: key}
 	a, replayed, err := f.svc.ConnectorCreate(ctx, in)
-	if err != nil || replayed || a.CreatedByKind != domain.CreatedByKN || a.MST == nil || *a.MST != "1600123456" ||
+	if err != nil || replayed || a.CreatedByKind != domain.CreatedByExtension || a.MST == nil || *a.MST != "1600123456" ||
 		a.Status != domain.StatusProvisional || a.CreatedBy != actor {
 		t.Fatalf("tạo neo tạm: %+v %v", a, err)
 	}
@@ -119,7 +124,7 @@ func TestConnectorCreateLookupAudit_NDC316(t *testing.T) {
 	if err != nil || !replayed || again.AnchorID != a.AnchorID {
 		t.Fatalf("gọi lại: %+v %v", again, err)
 	}
-	if n := f.count(`SELECT count(*) FROM pf_coop.htx_anchor WHERE tenant_id = $1`, f.tid); n != 1 || len(reg.refs) != 1 {
+	if n := f.count(`SELECT count(*) FROM pf_party.htx_anchor WHERE tenant_id = $1`, f.tid); n != 1 || len(reg.refs) != 1 {
 		t.Fatalf("gọi lại tạo trùng: %d neo, %d Nút", n, len(reg.refs))
 	}
 	// Trùng MST (khóa khác) → 409 kèm existing_anchor_id, không gọi bên tạo Nút.
@@ -172,7 +177,7 @@ func TestConnectorCreateLookupAudit_NDC316(t *testing.T) {
 		t.Fatalf("MST sai dạng không được ghi: %+v", rows[6])
 	}
 	// Chỉ ghi thêm.
-	if _, err := f.admin.Exec(context.Background(), `UPDATE pf_coop.htx_anchor_connector_call SET outcome = 'found' WHERE tenant_id = $1`, f.tid); err == nil {
+	if _, err := f.admin.Exec(context.Background(), `UPDATE pf_party.htx_anchor_connector_call SET outcome = 'found' WHERE tenant_id = $1`, f.tid); err == nil {
 		t.Fatal("vết kiểm toán phải chặn UPDATE")
 	}
 }
@@ -181,12 +186,12 @@ func TestConnectorScopeOnly_NDC316(t *testing.T) {
 	f := newFx(t)
 	f.svc.Creator = &sqlRegistrar{f: f, refs: map[string]uuid.UUID{}}
 	ctx, _, _ := f.svcAccount()
-	a, _, err := f.svc.Create(f.kn(), CreateInput{OrgRef: f.coop(""), CreatedBy: domain.CreatedByKN, MST: "0310000001", IdemKey: "s1"})
+	a, _, err := f.svc.Create(f.kn(), CreateInput{OrgRef: f.coop(""), CreatedBy: domain.CreatedByExtension, MST: "0310000001", IdemKey: "s1"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	forbidden := map[string]error{}
-	_, _, forbidden["Create kn"] = f.svc.Create(ctx, CreateInput{OrgRef: f.coop(""), CreatedBy: domain.CreatedByKN, IdemKey: "s2"})
+	_, _, forbidden["Create kn"] = f.svc.Create(ctx, CreateInput{OrgRef: f.coop(""), CreatedBy: domain.CreatedByExtension, IdemKey: "s2"})
 	_, _, forbidden["Create mkg"] = f.svc.Create(ctx, CreateInput{CreatedBy: domain.CreatedByMKG, IdemKey: "s3",
 		NewCooperative: &partyport.CooperativeRegistration{Name: "HTX", CommuneCode: "30001"}})
 	_, forbidden["List"] = func() (int, error) { _, _, err := f.svc.List(ctx, store.Filter{}); return 0, err }()
@@ -206,7 +211,26 @@ func TestConnectorScopeOnly_NDC316(t *testing.T) {
 	if _, err := f.svc.ConnectorLookup(f.as("kn_province_admin"), "0310000001"); !errors.Is(err, problem.Forbidden) {
 		t.Fatalf("vai KN tra bộ nối: %v", err)
 	}
-	if n := f.count(`SELECT count(*) FROM pf_coop.htx_anchor_connector_call WHERE tenant_id = $1`, f.tid); n != 0 {
+	// Vai HTX không lập neo tạm; vai KN không nhận quyền; cả hai không gọi Admin API.
+	hctx, _ := f.htxAccount()
+	if _, _, err := f.svc.ConnectorCreate(hctx, ConnectorCreateInput{Name: "HTX", CommuneCode: "30001", IdemKey: "s7"}); !errors.Is(err, problem.Forbidden) {
+		t.Fatalf("vai HTX lập neo tạm: %v", err)
+	}
+	if _, err := f.svc.ConnectorClaim(ctx, a.AnchorID, ClaimInput{AccountRef: ids.New(), VerifiedMST: "0310000001", VerificationRef: "CV-1", IdemKey: "s8"}); !errors.Is(err, problem.Forbidden) {
+		t.Fatalf("vai KN nhận quyền: %v", err)
+	}
+	for name, err := range map[string]error{
+		"Claim": func() error {
+			_, err := f.svc.Claim(hctx, a.AnchorID, ClaimInput{AccountRef: ids.New(), VerifiedMST: "0310000001", VerificationRef: "CV-1", IdemKey: "s9"})
+			return err
+		}(),
+		"Get": func() error { _, _, err := f.svc.Get(hctx, a.AnchorID); return err }(),
+	} {
+		if !errors.Is(err, problem.Forbidden) {
+			t.Errorf("vai HTX gọi %s: %v", name, err)
+		}
+	}
+	if n := f.count(`SELECT count(*) FROM pf_party.htx_anchor_connector_call WHERE tenant_id = $1`, f.tid); n != 0 {
 		t.Fatalf("lời gọi bị chặn ở kiểm vai không phải lời gọi của tài khoản dịch vụ: %d dòng", n)
 	}
 }
@@ -222,7 +246,7 @@ func TestClaimEmitsOneEventAndFeed_NDC316(t *testing.T) {
 	events := func() []map[string]any {
 		t.Helper()
 		rows, err := f.admin.Query(context.Background(), `SELECT payload FROM shared.outbox WHERE tenant_id = $1 AND event_type = $2 ORDER BY id`,
-			f.tid, port.EventHTXAnchorClaimed)
+			f.tid, partyport.EventHTXAnchorClaimed)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -274,12 +298,12 @@ func TestClaimEmitsOneEventAndFeed_NDC316(t *testing.T) {
 	if _, _, err := f.svc.ConnectorCreate(ctx, ConnectorCreateInput{Name: "HTX Chưa nhận", CommuneCode: "30001", MST: "1600777888", IdemKey: "c2"}); err != nil {
 		t.Fatal(err)
 	}
-	c, err := integration.Get(apiclientport.FeedHTXAnchorClaims, 1)
+	c, err := integration.Get(FeedHTXAnchorClaims, 1)
 	if err != nil {
 		t.Fatal(err)
 	}
 	feed := ClaimFeed{Svc: f.svc}
-	recs, err := feed.PublishedRecords(context.Background(), apiclientport.FeedHTXAnchorClaims, f.tid, "89")
+	recs, err := feed.PublishedRecords(context.Background(), FeedHTXAnchorClaims, f.tid, "89")
 	if err != nil || len(recs) != 1 {
 		t.Fatalf("bản ghi feed: %d %v", len(recs), err)
 	}
@@ -290,15 +314,63 @@ func TestClaimEmitsOneEventAndFeed_NDC316(t *testing.T) {
 	if err := json.Unmarshal(recs[0], &rec); err != nil || rec["anchor_id"] != a.AnchorID.String() || rec["province_code"] != "89" || rec["created_by"] != "kn" {
 		t.Fatalf("bản ghi: %v %v", rec, err)
 	}
-	if other, err := feed.PublishedRecords(context.Background(), apiclientport.FeedHTXAnchorClaims, ids.New(), "89"); err != nil || len(other) != 0 {
+	if other, err := feed.PublishedRecords(context.Background(), FeedHTXAnchorClaims, ids.New(), "89"); err != nil || len(other) != 0 {
 		t.Fatalf("tenant khác không thấy neo: %d %v", len(other), err)
 	}
 	for _, bad := range []struct {
 		dataset string
 		code    string
-	}{{"price_board_daily", "89"}, {apiclientport.FeedHTXAnchorClaims, "AG"}} {
+	}{{"price_board_daily", "89"}, {FeedHTXAnchorClaims, "AG"}} {
 		if _, err := feed.PublishedRecords(context.Background(), bad.dataset, f.tid, bad.code); problem.From(err) == nil || problem.From(err).Code != ErrUnknownFeed.Code {
 			t.Fatalf("tập/mã lạ %v: %v", bad, err)
+		}
+	}
+}
+
+// App HTX nhận quyền qua bề mặt tài khoản dịch vụ: tra MST, nhận quyền (lũy đẳng), phát đúng một sự kiện, ghi vết; neo
+// đã nhận quyền bởi tài khoản khác → 409 và vẫn ghi vết.
+func TestConnectorClaimByHTX_NDC316(t *testing.T) {
+	f := newFx(t)
+	f.svc.Creator = &sqlRegistrar{f: f, refs: map[string]uuid.UUID{}}
+	kctx, _, _ := f.svcAccount()
+	a, _, err := f.svc.ConnectorCreate(kctx, ConnectorCreateInput{Name: "HTX Tự nhận quyền", CommuneCode: "30001", MST: "1600888999", IdemKey: "h1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	hctx, actor := f.htxAccount()
+	got, err := f.svc.ConnectorLookup(hctx, "1600-888-999")
+	if err != nil || got.AnchorID != a.AnchorID {
+		t.Fatalf("HTX tra MST: %+v %v", got, err)
+	}
+	acc := ids.New()
+	in := ClaimInput{AccountRef: acc, VerifiedMST: "1600888999", VerificationRef: "TRA-CUU-TCT-01", IdemKey: "h2", DryRun: true}
+	rep, err := f.svc.ConnectorClaim(hctx, a.AnchorID, in)
+	if err != nil || rep.DryRun || rep.EventID == nil || rep.To.Party != "htx" || *rep.To.AccountRef != acc {
+		t.Fatalf("HTX nhận quyền (bề mặt dịch vụ không chạy thử): %+v %v", rep, err)
+	}
+	again, err := f.svc.ConnectorClaim(hctx, a.AnchorID, in)
+	if err != nil || !again.Replayed || *again.EventID != *rep.EventID {
+		t.Fatalf("gọi lại: %+v %v", again, err)
+	}
+	other := in
+	other.AccountRef, other.IdemKey = ids.New(), "h3"
+	wantCode(t, func() error { _, err := f.svc.ConnectorClaim(hctx, a.AnchorID, other); return err }(), ErrAlreadyClaimed.Code, "tài khoản khác")
+	if n := f.count(`SELECT count(*) FROM shared.outbox WHERE tenant_id = $1 AND event_type = $2`, f.tid, partyport.EventHTXAnchorClaimed); n != 1 {
+		t.Fatalf("đúng một sự kiện nhận quyền, có %d", n)
+	}
+	var claims []auditRow
+	for _, r := range f.audit() {
+		if r.Actor == actor {
+			claims = append(claims, r)
+		}
+	}
+	want := []struct{ op, outcome string }{{"lookup", "found"}, {"claim", "claimed"}, {"claim", "replayed"}, {"claim", ErrAlreadyClaimed.Code}}
+	if len(claims) != len(want) {
+		t.Fatalf("vết kiểm toán HTX: %+v", claims)
+	}
+	for i, w := range want {
+		if claims[i].Operation != w.op || claims[i].Outcome != w.outcome || (w.op == "claim" && (claims[i].AnchorID == nil || *claims[i].AnchorID != a.AnchorID)) {
+			t.Fatalf("dòng %d: %+v muốn %v", i, claims[i], w)
 		}
 	}
 }

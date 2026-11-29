@@ -11,15 +11,14 @@ import (
 	"os"
 	"sync"
 	"testing"
-	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	"github.com/MEKONG-GREEN/Agrigreen_demo_v2/internal/platform/cooperative/anchor/domain"
-	"github.com/MEKONG-GREEN/Agrigreen_demo_v2/internal/platform/cooperative/anchor/store"
-	memberstore "github.com/MEKONG-GREEN/Agrigreen_demo_v2/internal/platform/cooperative/member/store"
+	"github.com/MEKONG-GREEN/Agrigreen_demo_v2/internal/platform/party/anchor/domain"
+	"github.com/MEKONG-GREEN/Agrigreen_demo_v2/internal/platform/party/anchor/store"
+	partyport "github.com/MEKONG-GREEN/Agrigreen_demo_v2/internal/platform/party/port"
 	"github.com/MEKONG-GREEN/Agrigreen_demo_v2/internal/shared/authz"
 	"github.com/MEKONG-GREEN/Agrigreen_demo_v2/internal/shared/clock"
 	shareddb "github.com/MEKONG-GREEN/Agrigreen_demo_v2/internal/shared/db"
@@ -44,8 +43,67 @@ type fx struct {
 func newFx(t *testing.T) *fx {
 	env := pgtest.Get(t)
 	pool := env.Pool(t, migrations.PF, dbadmin.AppPlatform)
-	db := shareddb.ForModule(pool, shareddb.Module("pf/cooperative"))
-	return &fx{t: t, svc: &Service{DB: db, Clock: clock.System{}}, admin: env.AdminPool(t, migrations.PF), tid: ids.New()}
+	db := shareddb.ForModule(pool, shareddb.Module("pf/party"))
+	f := &fx{t: t, svc: &Service{DB: db, Clock: clock.System{}}, admin: env.AdminPool(t, migrations.PF), tid: ids.New()}
+	h := htxFake{f: f}
+	f.svc.Profiles, f.svc.Data = h, h
+	return f
+}
+
+// htxFake đóng vai hệ HTX sau cổng partyport.CoopProfiles / partyport.HTXData (lõi không đọc pf_coop): đọc hồ sơ và đếm
+// dòng bằng vai quản trị của kiểm thử. Cổng thật của pf/cooperative kiểm ở cooperative/app và tests/e2e.
+type htxFake struct {
+	partyport.CoopProfiles // phương thức không dùng: nil → panic nếu bị gọi
+	f                      *fx
+}
+
+func (h htxFake) Profiles(ctx context.Context, refs []uuid.UUID) (map[uuid.UUID]partyport.CoopProfile, error) {
+	rows, err := h.f.admin.Query(ctx, `SELECT org_ref, coalesce(tax_code, '') FROM pf_coop.cooperative WHERE tenant_id = $1 AND org_ref = ANY($2)`,
+		h.f.tid, refs)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[uuid.UUID]partyport.CoopProfile{}
+	for rows.Next() {
+		var ref uuid.UUID
+		var p partyport.CoopProfile
+		if err := rows.Scan(&ref, &p.TaxCode); err != nil {
+			return nil, err
+		}
+		out[ref] = p
+	}
+	return out, rows.Err()
+}
+
+func (h htxFake) TaxCodeOwner(ctx context.Context, tax string) (uuid.UUID, error) {
+	var ref uuid.UUID
+	err := h.f.admin.QueryRow(ctx, `SELECT org_ref FROM pf_coop.cooperative WHERE tenant_id = $1 AND tax_code = $2`, h.f.tid, tax).Scan(&ref)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return uuid.Nil, nil
+	}
+	return ref, err
+}
+
+func (h htxFake) DataCounts(ctx context.Context, org uuid.UUID) (partyport.HTXDataCounts, error) {
+	var d partyport.HTXDataCounts
+	err := h.f.admin.QueryRow(ctx, `SELECT (SELECT count(*) FROM pf_coop.plot WHERE tenant_id = $1 AND cooperative_ref = $2),
+	    (SELECT count(*) FROM pf_coop.household_membership WHERE tenant_id = $1 AND org_ref = $2)`, h.f.tid, org).
+		Scan(&d.Plots, &d.Memberships)
+	return d, err
+}
+
+// alias đọc hợp đồng công bố pf_party_pub.v1_htx_anchor_aliases của Nút: Nút hiện hành của neo (chính nó nếu không thuộc
+// neo) và trạng thái đã nhận quyền.
+func (f *fx) alias(org uuid.UUID) (uuid.UUID, bool) {
+	f.t.Helper()
+	cur, claimed := org, false
+	err := f.admin.QueryRow(context.Background(), `SELECT anchor_org_ref, status = 'claimed' FROM pf_party_pub.v1_htx_anchor_aliases
+	  WHERE tenant_id = $1 AND org_ref = $2`, f.tid, org).Scan(&cur, &claimed)
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		f.t.Fatal(err)
+	}
+	return cur, claimed
 }
 
 func (f *fx) as(roles ...string) context.Context {
@@ -53,7 +111,7 @@ func (f *fx) as(roles ...string) context.Context {
 	return tenant.WithID(authz.WithPrincipal(context.Background(), p), f.tid)
 }
 
-func (f *fx) kn() context.Context  { return f.as(roleRegistryAdmin) }
+func (f *fx) kn() context.Context  { return f.as(partyport.RoleRegistryAdmin) }
 func (f *fx) mkg() context.Context { return f.as(authz.RolePlatformAdmin) }
 
 func (f *fx) exec(q string, args ...any) {
@@ -105,13 +163,13 @@ func TestCreateProvisionalDuplicateMalformedBranch_D2(t *testing.T) {
 
 	// KN lập HTX tạm có MST (nhập có khoảng trắng, gạch) → khóa chính tắc.
 	key := "k-" + ids.New().String()
-	got, replayed, err := f.svc.Create(f.kn(), CreateInput{OrgRef: a, CreatedBy: domain.CreatedByKN, MST: "0312 345-678", IdemKey: key})
+	got, replayed, err := f.svc.Create(f.kn(), CreateInput{OrgRef: a, CreatedBy: domain.CreatedByExtension, MST: "0312 345-678", IdemKey: key})
 	if err != nil || replayed || got.AnchorKey != "0312345678" || got.Status != domain.StatusProvisional ||
 		got.Confirmation != domain.ConfirmationUnconfirmed || got.CreatedByKind != "kn" {
 		t.Fatalf("lập HTX tạm: %+v %v", got, err)
 	}
 	// Gọi lặp cùng khóa → cùng neo.
-	again, replayed, err := f.svc.Create(f.kn(), CreateInput{OrgRef: a, CreatedBy: domain.CreatedByKN, MST: "0312345678", IdemKey: key})
+	again, replayed, err := f.svc.Create(f.kn(), CreateInput{OrgRef: a, CreatedBy: domain.CreatedByExtension, MST: "0312345678", IdemKey: key})
 	if err != nil || !replayed || again.AnchorID != got.AnchorID {
 		t.Fatalf("gọi lặp: %+v %v", again, err)
 	}
@@ -138,7 +196,7 @@ func TestCreateProvisionalDuplicateMalformedBranch_D2(t *testing.T) {
 		t.Fatalf("chi nhánh: %+v %v", br, err)
 	}
 	// Không có MST → mã tạm.
-	tmp, _, err := f.svc.Create(f.kn(), CreateInput{OrgRef: d, CreatedBy: domain.CreatedByKN, IdemKey: "k6"})
+	tmp, _, err := f.svc.Create(f.kn(), CreateInput{OrgRef: d, CreatedBy: domain.CreatedByExtension, IdemKey: "k6"})
 	if err != nil || tmp.MST != nil || tmp.AnchorKey != domain.TempCode(tmp.AnchorID) {
 		t.Fatalf("mã tạm: %+v %v", tmp, err)
 	}
@@ -160,7 +218,7 @@ func TestAttachMSTClaimIdempotentAudit_D2(t *testing.T) {
 	f := newFx(t)
 	org := f.coop("")
 	f.member(org) // dữ liệu KN nhập dưới HTX tạm
-	a, _, err := f.svc.Create(f.kn(), CreateInput{OrgRef: org, CreatedBy: domain.CreatedByKN, IdemKey: "c1"})
+	a, _, err := f.svc.Create(f.kn(), CreateInput{OrgRef: org, CreatedBy: domain.CreatedByExtension, IdemKey: "c1"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -172,7 +230,7 @@ func TestAttachMSTClaimIdempotentAudit_D2(t *testing.T) {
 	_, err = claim(f.kn(), account, "0312345679", false, "x1")
 	wantCode(t, err, "cooperative.htx_anchor_mst_required", "nhận quyền khi chưa có MST")
 	// Gắn MST (KN quản trị tỉnh được gắn).
-	if a2, err := f.svc.AttachMST(f.as(roleKNProvinceAdmin), a.AnchorID, "0312-345-679", "m1"); err != nil || a2.AnchorKey != "0312345679" {
+	if a2, err := f.svc.AttachMST(f.as(partyport.RoleKNProvinceAdmin), a.AnchorID, "0312-345-679", "m1"); err != nil || a2.AnchorKey != "0312345679" {
 		t.Fatalf("gắn MST: %+v %v", a2, err)
 	}
 	_, err = f.svc.AttachMST(f.kn(), a.AnchorID, "0300000000", "m2")
@@ -181,7 +239,7 @@ func TestAttachMSTClaimIdempotentAudit_D2(t *testing.T) {
 	_, err = claim(f.kn(), account, "0300000000", false, "x2")
 	wantCode(t, err, "cooperative.htx_anchor_mst_mismatch", "MST xác minh khác")
 	// KN quản trị tỉnh không nhận quyền thay được (chỉ registry_admin/platform_admin).
-	if _, err = claim(f.as(roleKNProvinceAdmin), account, "0312345679", false, "x3"); !errors.Is(err, problem.Forbidden) {
+	if _, err = claim(f.as(partyport.RoleKNProvinceAdmin), account, "0312345679", false, "x3"); !errors.Is(err, problem.Forbidden) {
 		t.Fatalf("vai KN tỉnh nhận quyền: %v", err)
 	}
 	// Chạy thử: báo cáo đầy đủ, không ghi.
@@ -213,14 +271,8 @@ func TestAttachMSTClaimIdempotentAudit_D2(t *testing.T) {
 	if err != nil || g.Status != domain.StatusClaimed || g.Confirmation != domain.ConfirmationConfirmed || *g.HTXAccountRef != account {
 		t.Fatalf("neo sau nhận quyền: %+v %v", g, err)
 	}
-	for _, tc := range []struct {
-		at   time.Time
-		want bool
-	}{{g.ClaimedAt.Add(-time.Nanosecond), false}, {*g.ClaimedAt, true}, {g.ClaimedAt.Add(time.Hour), true}} {
-		got, e := f.svc.ConfirmedAt(f.kn(), []uuid.UUID{org}, tc.at)
-		if e != nil || got[org] != tc.want {
-			t.Fatalf("historical confirmation at %s want %v got %v err %v", tc.at, tc.want, got, e)
-		}
+	if _, claimed := f.alias(org); !claimed {
+		t.Fatal("hợp đồng công bố phải thấy Nút đã xác nhận")
 	}
 	var acts []string
 	for _, e := range evs {
@@ -243,7 +295,7 @@ func TestAttachMSTClaimIdempotentAudit_D2(t *testing.T) {
 	if _, err := tx.Exec(context.Background(), `SELECT set_config('app.tenant_id', $1, true)`, f.tid.String()); err != nil {
 		t.Fatal(err)
 	}
-	if v, err := ledger.Verify(context.Background(), tx, "pf_coop.htx_anchor_event", f.tid, "anchor:"+a.AnchorID.String()); err != nil ||
+	if v, err := ledger.Verify(context.Background(), tx, "pf_party.htx_anchor_event", f.tid, "anchor:"+a.AnchorID.String()); err != nil ||
 		!v.OK || v.RowsChecked != 3 {
 		t.Fatalf("verify_chain: %+v %v", v, err)
 	}
@@ -268,10 +320,10 @@ func TestClaimRollbackOnFailure_D2(t *testing.T) {
 		t.Fatalf("sau lỗi phải lùi toàn bộ: %+v %d sự kiện", g, len(evs))
 	}
 	var n int
-	if err := f.admin.QueryRow(context.Background(), `SELECT count(*) FROM pf_coop.htx_anchor_claim WHERE tenant_id = $1`, f.tid).Scan(&n); err != nil || n != 0 {
+	if err := f.admin.QueryRow(context.Background(), `SELECT count(*) FROM pf_party.htx_anchor_claim WHERE tenant_id = $1`, f.tid).Scan(&n); err != nil || n != 0 {
 		t.Fatalf("khóa nhận quyền còn: %d %v", n, err)
 	}
-	if cur, _ := f.svc.CurrentOrg(f.kn(), f.tid, target); cur != target {
+	if cur, _ := f.alias(target); cur != target {
 		t.Fatalf("Nút đích không được thành bí danh: %v", cur)
 	}
 	// Gọi lại (cùng khóa) sau khi hết lỗi → thành công.
@@ -286,7 +338,7 @@ func TestClaimConflictReportAliasOffline_D2(t *testing.T) {
 	prov, busy, empty := f.coop(""), f.coop(""), f.coop("")
 	f.member(prov)
 	f.member(busy) // HTX thật đã tự đăng ký và có dữ liệu
-	a, _, err := f.svc.Create(f.kn(), CreateInput{OrgRef: prov, CreatedBy: domain.CreatedByKN, MST: "0322222222", IdemKey: "o1"})
+	a, _, err := f.svc.Create(f.kn(), CreateInput{OrgRef: prov, CreatedBy: domain.CreatedByExtension, MST: "0322222222", IdemKey: "o1"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -306,66 +358,24 @@ func TestClaimConflictReportAliasOffline_D2(t *testing.T) {
 		t.Fatalf("409 phải kèm conflict_report: %+v", pe)
 	}
 
-	// Trạng thái xác nhận trước nhận quyền: cả hai Nút "Chưa xác nhận", vẫn có trong danh sách mặc định.
-	conf, err := f.svc.Confirmed(f.kn(), []uuid.UUID{prov, empty})
-	if err != nil || len(conf) != 2 || conf[prov] || conf[empty] {
-		t.Fatalf("trước nhận quyền: %v", conf)
-	}
-	// Bản ghi ngoại tuyến tạo dưới Nút tạm (trước nhận quyền) — đồng bộ sau nhận quyền phân giải qua bí danh.
-	if cur, _ := f.svc.CurrentOrg(f.kn(), f.tid, prov); cur != prov {
-		t.Fatalf("trước nhận quyền Nút tạm là chính nó: %v", cur)
+	// Trạng thái xác nhận trước nhận quyền: "Chưa xác nhận"; Nút tạm phân giải về chính nó (đồng bộ ngoại tuyến).
+	if cur, claimed := f.alias(prov); claimed || cur != prov {
+		t.Fatalf("trước nhận quyền: %v %v", cur, claimed)
 	}
 	rep, err := f.svc.Claim(f.kn(), a.AnchorID, in(empty, false, "o4"))
-	if err != nil || !rep.WouldSucceed || rep.AliasAdded == nil || rep.From.OrgRef != prov || rep.To.OrgRef != empty {
+	if err != nil || !rep.WouldSucceed || rep.AliasAdded == nil || rep.From.OrgRef != prov || rep.To.OrgRef != empty ||
+		rep.Moved[0].Counts.Memberships != 1 {
 		t.Fatalf("nhận quyền vào Nút trống: %+v %v", rep, err)
 	}
-	if cur, _ := f.svc.CurrentOrg(f.kn(), f.tid, prov); cur != empty {
-		t.Fatalf("sau nhận quyền Nút tạm phải phân giải về Nút HTX thật: %v", cur)
+	// Sau nhận quyền: Nút tạm phân giải về Nút HTX thật, cả hai đã xác nhận; Nút không thuộc neo giữ nguyên.
+	if cur, claimed := f.alias(prov); !claimed || cur != empty {
+		t.Fatalf("Nút tạm sau nhận quyền: %v %v", cur, claimed)
 	}
-	if cur, _ := f.svc.CurrentOrg(f.kn(), f.tid, busy); cur != busy {
-		t.Fatalf("Nút không thuộc neo giữ nguyên: %v", cur)
+	if cur, claimed := f.alias(empty); !claimed || cur != empty {
+		t.Fatalf("Nút nhận quyền: %v %v", cur, claimed)
 	}
-	conf, err = f.svc.Confirmed(f.kn(), []uuid.UUID{prov, empty, busy})
-	if err != nil || !conf[prov] || !conf[empty] || conf[busy] {
-		t.Fatalf("sau nhận quyền: %v", conf)
-	}
-
-	// Đường đọc hồ sơ HTX (danh sách KN, báo cáo của pf/party): mang trạng thái, lọc được, mặc định gồm cả HTX tạm,
-	// dữ liệu không bị sao chép (số dòng xã viên giữ nguyên dưới Nút tạm).
-	err = tenant.WithTenantTx(f.kn(), f.svc.DB, f.tid, func(tx pgx.Tx) error {
-		ps, err := memberstore.ProfilesByRefs(context.Background(), tx, []uuid.UUID{prov, empty, busy})
-		if err != nil {
-			return err
-		}
-		if len(ps) != 3 || !ps[prov].Confirmed || !ps[empty].Confirmed || ps[busy].Confirmed {
-			t.Errorf("hồ sơ mang trạng thái xác nhận: %+v", ps)
-		}
-		all, err := memberstore.MatchProfiles(context.Background(), tx, "", nil, nil, "")
-		if err != nil {
-			return err
-		}
-		un, err := memberstore.MatchProfiles(context.Background(), tx, "", nil, nil, domain.ConfirmationUnconfirmed)
-		if err != nil {
-			return err
-		}
-		ok, err := memberstore.MatchProfiles(context.Background(), tx, "", nil, nil, domain.ConfirmationConfirmed)
-		if err != nil {
-			return err
-		}
-		if len(all) != 3 || len(un) != 1 || un[0] != busy || len(ok) != 2 {
-			t.Errorf("lọc: tất cả %v, chưa xác nhận %v, đã xác nhận %v", all, un, ok)
-		}
-		c, err := store.CountData(context.Background(), tx, prov)
-		if err != nil {
-			return err
-		}
-		if c.Memberships != 1 {
-			t.Errorf("dữ liệu dưới Nút tạm phải giữ nguyên (không sao chép, không chuyển dòng): %+v", c)
-		}
-		return nil
-	})
-	if err != nil {
-		t.Fatal(err)
+	if cur, claimed := f.alias(busy); claimed || cur != busy {
+		t.Fatalf("Nút không thuộc neo: %v %v", cur, claimed)
 	}
 }
 
@@ -409,7 +419,7 @@ func TestBackfillLegacy_D2(t *testing.T) {
 	if err != nil || dry.Created != 0 || dry.WithMST != 1 || dry.TempCode != 1 || len(dry.Items) != 2 {
 		t.Fatalf("chạy thử: %+v %v", dry, err)
 	}
-	if _, err := f.svc.Backfill(f.as(roleKNProvinceAdmin), false, 0); !errors.Is(err, problem.Forbidden) {
+	if _, err := f.svc.Backfill(f.as(partyport.RoleKNProvinceAdmin), false, 0); !errors.Is(err, problem.Forbidden) {
 		t.Fatalf("KN tỉnh chạy neo hàng loạt: %v", err)
 	}
 	res, err := f.svc.Backfill(f.mkg(), false, 0)

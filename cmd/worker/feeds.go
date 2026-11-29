@@ -14,6 +14,7 @@ import (
 	"github.com/MEKONG-GREEN/Agrigreen_demo_v2/internal/platform/cropcycle"
 	"github.com/MEKONG-GREEN/Agrigreen_demo_v2/internal/platform/masterdata"
 	mdport "github.com/MEKONG-GREEN/Agrigreen_demo_v2/internal/platform/masterdata/port"
+	"github.com/MEKONG-GREEN/Agrigreen_demo_v2/internal/platform/party"
 	"github.com/MEKONG-GREEN/Agrigreen_demo_v2/internal/platform/party/port/grantlookup"
 	"github.com/MEKONG-GREEN/Agrigreen_demo_v2/internal/shared/clock"
 	"github.com/MEKONG-GREEN/Agrigreen_demo_v2/internal/shared/objstore"
@@ -81,14 +82,14 @@ func apiclientFeedJobs(ctx context.Context, direct string, closeFn *func(), log 
 		}
 		srcs[apiclientport.FeedPriceBoardDaily], publishers[apiclientport.FeedPriceBoardDaily] = pm.PublicBoardFeed(""), pubs
 	}
-	// #316 (ADR-0061 mục 2 bước 3): neo HTX đã nhận quyền (pf/cooperative, r_cooperative) cho feed htx_anchor_claims — chỉ
-	// khi có tenant lưu ký (AG_INTEGRATION_ANCHOR_PUBLISHERS); App KN đọc qua cổng tích hợp thay vì gọi trong tiến trình.
+	// #316 (ADR-0061 mục 2 bước 3): neo HTX đã nhận quyền ở sổ định danh lõi (pf/party, r_party) cho feed htx_anchor_claims —
+	// chỉ khi có tenant lưu ký (AG_INTEGRATION_ANCHOR_PUBLISHERS); các hệ đọc qua cổng tích hợp, không gọi trong tiến trình.
 	anchors, err := apiclient.AnchorPublishersFromEnv()
 	if err != nil {
 		return nil, err
 	}
 	if len(anchors) > 0 {
-		srcs[apiclientport.FeedHTXAnchorClaims], publishers[apiclientport.FeedHTXAnchorClaims] = coop.AnchorClaimFeed(), anchors
+		srcs[apiclientport.FeedHTXAnchorClaims], publishers[apiclientport.FeedHTXAnchorClaims] = party.New(pool, clk).AnchorClaimFeed(), anchors
 	}
 	mod.UsePublishedFeedSources(srcs, publishers)
 	return mod.FeedJobs(interval, log), nil

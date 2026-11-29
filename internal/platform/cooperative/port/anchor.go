@@ -21,25 +21,3 @@ const (
 type HTXConfirmations interface {
 	Confirmations(ctx context.Context, coops []uuid.UUID) (map[uuid.UUID]string, error)
 }
-
-// RoleAnchorSync là vai của tài khoản dịch vụ bộ nối App Khuyến nông (client credentials, ADR-0061 mục 2 bước 1–3,
-// #316): CHỈ tạo neo HTX tạm (created_by_kind = kn) và tra neo theo MST ở /v1/connector/htx-anchors. Mọi lời gọi ghi
-// vết kiểm toán pf_coop.htx_anchor_connector_call.
-const RoleAnchorSync = "kn_anchor_sync"
-
-// EventHTXAnchorClaimed: HTX thật nhận quyền một neo (ADR-0052, ADR-0061 mục 2 bước 3) — phát đúng một lần mỗi neo,
-// cùng giao dịch với dòng sổ claimed.
-const EventHTXAnchorClaimed = "pf.cooperative.htx_anchor.claimed"
-
-// HTXAnchorClaimedV1 là payload của pf.cooperative.htx_anchor.claimed. Không có tài khoản HTX, người xác minh hay PII.
-//
-//ag:event pf.cooperative.htx_anchor.claimed v1
-type HTXAnchorClaimedV1 struct {
-	AnchorID          uuid.UUID `json:"anchor_id"`
-	MST               string    `json:"mst"`
-	CreatedBy         string    `json:"created_by"`
-	ProvisionalOrgRef uuid.UUID `json:"provisional_org_ref"`
-	OrgRef            uuid.UUID `json:"org_ref"`
-	LedgerEventID     uuid.UUID `json:"ledger_event_id"`
-	ClaimedAt         string    `json:"claimed_at"`
-}

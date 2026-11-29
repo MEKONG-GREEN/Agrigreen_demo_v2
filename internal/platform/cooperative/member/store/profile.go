@@ -28,10 +28,10 @@ type Profile struct {
 	Confirmed bool
 }
 
-// confirmedExpr: Nút c.org_ref thuộc neo đã nhận quyền (pf_coop.htx_anchor_alias + htx_anchor, pf 20261013091454).
-const confirmedExpr = `EXISTS (SELECT 1 FROM pf_coop.htx_anchor_alias al JOIN pf_coop.htx_anchor a
-    ON a.tenant_id = al.tenant_id AND a.anchor_id = al.anchor_id
-    WHERE al.tenant_id = c.tenant_id AND al.org_ref = c.org_ref AND a.status = 'claimed')`
+// confirmedExpr: Nút c.org_ref thuộc neo đã nhận quyền — hợp đồng đọc của sổ neo ở lõi chung
+// pf_party_pub.v1_htx_anchor_aliases (#316; bảng pf_coop.htx_anchor* cũ chỉ đọc).
+const confirmedExpr = `EXISTS (SELECT 1 FROM pf_party_pub.v1_htx_anchor_aliases al
+    WHERE al.tenant_id = c.tenant_id AND al.org_ref = c.org_ref AND al.status = 'claimed')`
 
 const profileCols = `c.org_ref, coalesce(c.tax_code, ''), c.area_ha::text, c.established_on::text,
   ST_Y(c.location)::numeric(10,7)::text, ST_X(c.location)::numeric(10,7)::text, coalesce(c.head_office, ''), c.updated_at, ` + confirmedExpr

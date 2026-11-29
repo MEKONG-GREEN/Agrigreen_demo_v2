@@ -6,7 +6,7 @@ import (
 	"net/http"
 	"testing"
 
-	"github.com/MEKONG-GREEN/Agrigreen_demo_v2/internal/platform/cooperative/anchor/domain"
+	"github.com/MEKONG-GREEN/Agrigreen_demo_v2/internal/platform/party/anchor/domain"
 	partyport "github.com/MEKONG-GREEN/Agrigreen_demo_v2/internal/platform/party/port"
 	"github.com/MEKONG-GREEN/Agrigreen_demo_v2/internal/shared/ids"
 	"github.com/MEKONG-GREEN/Agrigreen_demo_v2/internal/shared/problem"
@@ -63,8 +63,8 @@ func TestCreateWithNewCooperative_ORGUI(t *testing.T) {
 		t.Fatalf("MST sai: %v", err)
 	}
 	bad = in
-	bad.CreatedBy = domain.CreatedByKN
-	if _, _, err := f.svc.Create(f.as(roleKNProvinceAdmin), bad); !errors.Is(err, problem.Forbidden) {
+	bad.CreatedBy = domain.CreatedByExtension
+	if _, _, err := f.svc.Create(f.as(partyport.RoleKNProvinceAdmin), bad); !errors.Is(err, problem.Forbidden) {
 		t.Fatalf("KN tạo HTX mới: %v", err)
 	}
 	bad = in

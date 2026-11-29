@@ -30,7 +30,6 @@ provides:
     - Resolve
     - Seasons
   events:
-    - pf.cooperative.htx_anchor.claimed/v1
     - pf.cooperative.support_request.submitted/v1
     - pf.cropcycle.coop_season_area.changed/v1
     - pf.cropcycle.farm_log.recorded/v1
@@ -57,7 +56,8 @@ provides:
   data_products: []
 consumes:
   events: []
-permissions: [coop_manager, farmer, kn_anchor_sync, plot_editor, plot_viewer, sop_admin]
+  publications: [pf_party_pub.htx_anchor_aliases/v1]
+permissions: [coop_manager, farmer, plot_editor, plot_viewer, sop_admin]
 shares: [diary_entry, household, plot, season]
 owns_schema: [pf_coop, pf_cooperative_pub]
 enable: per_tenant

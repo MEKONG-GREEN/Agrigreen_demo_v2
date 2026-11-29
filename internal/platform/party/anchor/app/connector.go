@@ -1,11 +1,13 @@
 package app
 
-// Bề mặt neo HTX cho tài khoản dịch vụ bộ nối App Khuyến nông (NDC-ANCHOR-SERVICE #316, ADR-0061 mục 2 bước 1–3):
+// Bề mặt sổ neo HTX ở lõi cho tài khoản dịch vụ của các hệ (NDC-ANCHOR-SERVICE #316, ADR-0061 mục 2 bước 1–3, bổ sung
+// 30/11):
 //
-//   - ConnectorCreate: App KN lập HTX trên hệ của mình → nền dùng chung tạo Nút HTX + neo tạm, created_by_kind = kn cố
-//     định; bắt buộc khóa idempotency (gọi lại → cùng neo); trùng MST → 409 kèm existing_anchor_id (ADR-0052).
-//   - ConnectorLookup: tra neo theo MST chuẩn hóa.
-//   - Mọi lời gọi đã qua kiểm vai ghi một dòng vết kiểm toán pf_coop.htx_anchor_connector_call: thành công cùng giao
+//   - ConnectorCreate (App KN, vai kn_anchor_sync): lõi tạo Nút HTX + neo tạm, created_by_kind = kn cố định; bắt buộc khóa
+//     idempotency (gọi lại → cùng neo); trùng MST → 409 kèm existing_anchor_id (ADR-0052).
+//   - ConnectorLookup (kn_anchor_sync hoặc htx_anchor_sync): tra neo theo MST chuẩn hóa.
+//   - ConnectorClaim (App HTX, vai htx_anchor_sync): nhận quyền theo quy tắc ADR-0052 (một lần mỗi neo, lũy đẳng).
+//   - Mọi lời gọi đã qua kiểm vai ghi một dòng vết kiểm toán pf_party.htx_anchor_connector_call: thành công cùng giao
 //     dịch với dữ liệu, lỗi ở giao dịch riêng sau khi lùi. Không ghi được → ErrAuditUnavailable, không trả dữ liệu.
 //   - ClaimFeed: nguồn feed tích hợp htx_anchor_claims (neo đã nhận quyền) cho job dựng feed của pf/apiclient.
 
@@ -21,10 +23,8 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
-	apiclientport "github.com/MEKONG-GREEN/Agrigreen_demo_v2/internal/platform/apiclient/port"
-	"github.com/MEKONG-GREEN/Agrigreen_demo_v2/internal/platform/cooperative/anchor/domain"
-	"github.com/MEKONG-GREEN/Agrigreen_demo_v2/internal/platform/cooperative/anchor/store"
-	"github.com/MEKONG-GREEN/Agrigreen_demo_v2/internal/platform/cooperative/port"
+	"github.com/MEKONG-GREEN/Agrigreen_demo_v2/internal/platform/party/anchor/domain"
+	"github.com/MEKONG-GREEN/Agrigreen_demo_v2/internal/platform/party/anchor/store"
 	partyport "github.com/MEKONG-GREEN/Agrigreen_demo_v2/internal/platform/party/port"
 	"github.com/MEKONG-GREEN/Agrigreen_demo_v2/internal/shared/authz"
 	"github.com/MEKONG-GREEN/Agrigreen_demo_v2/internal/shared/ids"
@@ -37,6 +37,10 @@ var ErrAuditUnavailable = problem.New(http.StatusServiceUnavailable, "cooperativ
 
 // ErrUnknownFeed: tập/đơn vị công bố lạ với nguồn feed neo đã nhận quyền.
 var ErrUnknownFeed = problem.New(http.StatusNotFound, "cooperative.htx_anchor_feed_unknown", "Nguồn feed neo HTX không phục vụ tập này")
+
+// FeedHTXAnchorClaims là tên feed tích hợp (contracts/integration/feeds/htx_anchor_claims.v1.json; cùng tên với
+// apiclient/port.FeedHTXAnchorClaims — pf/apiclient phụ thuộc pf/party nên lõi không import ngược).
+const FeedHTXAnchorClaims = "htx_anchor_claims"
 
 var outcomeRe = regexp.MustCompile(`^[a-z][a-z0-9_.]{1,99}$`)
 
@@ -73,8 +77,8 @@ func (s *Service) recordFailure(ctx context.Context, call store.ConnectorCall, c
 	return cause
 }
 
-func (s *Service) connectorCall(ctx context.Context, op, idemKey string) (authz.Principal, store.ConnectorCall, error) {
-	p, err := authz.Require(ctx, port.RoleAnchorSync)
+func (s *Service) connectorCall(ctx context.Context, op, idemKey string, roles ...string) (authz.Principal, store.ConnectorCall, error) {
+	p, err := authz.Require(ctx, roles...)
 	if err != nil {
 		return p, store.ConnectorCall{}, err
 	}
@@ -95,7 +99,7 @@ type ConnectorCreateInput struct {
 
 // ConnectorCreate lập Nút HTX + neo tạm created_by_kind = kn cho tài khoản dịch vụ App KN. Trả (neo, đã có theo IdemKey).
 func (s *Service) ConnectorCreate(ctx context.Context, in ConnectorCreateInput) (Anchor, bool, error) {
-	p, call, err := s.connectorCall(ctx, "create", in.IdemKey)
+	p, call, err := s.connectorCall(ctx, "create", in.IdemKey, partyport.RoleAnchorSync)
 	if err != nil {
 		return Anchor{}, false, err
 	}
@@ -104,7 +108,7 @@ func (s *Service) ConnectorCreate(ctx context.Context, in ConnectorCreateInput) 
 	}
 	// Nút HTX đặt dưới Nút công tác của tài khoản dịch vụ (org_ref = TTKN tỉnh): party kiểm xã thuộc địa bàn, và RLS
 	// phạm vi Nút của pf_coop (p_scope) thấy được hồ sơ vừa tạo.
-	a, replayed, err := s.create(ctx, p, CreateInput{CreatedBy: domain.CreatedByKN, MST: in.MST, IdemKey: in.IdemKey,
+	a, replayed, err := s.create(ctx, p, CreateInput{CreatedBy: domain.CreatedByExtension, MST: in.MST, IdemKey: in.IdemKey,
 		NewCooperative: &partyport.CooperativeRegistration{Name: in.Name, CommuneCode: strings.TrimSpace(in.CommuneCode), ParentRef: p.OrgRef}}, &call)
 	if err != nil {
 		return Anchor{}, false, s.recordFailure(ctx, call, err)
@@ -114,7 +118,7 @@ func (s *Service) ConnectorCreate(ctx context.Context, in ConnectorCreateInput) 
 
 // ConnectorLookup tra neo theo MST chuẩn hóa cho tài khoản dịch vụ App KN; không có → ErrNotFound.
 func (s *Service) ConnectorLookup(ctx context.Context, raw string) (Anchor, error) {
-	_, call, err := s.connectorCall(ctx, "lookup", "")
+	_, call, err := s.connectorCall(ctx, "lookup", "", partyport.RoleAnchorSync, partyport.RoleHTXAnchorSync)
 	if err != nil {
 		return Anchor{}, err
 	}
@@ -148,8 +152,27 @@ func (s *Service) ConnectorLookup(ctx context.Context, raw string) (Anchor, erro
 	return out, nil
 }
 
+// ConnectorClaim nhận quyền neo cho tài khoản dịch vụ hệ HTX (không chạy thử): HTX thật đã kích hoạt tài khoản và xác
+// minh MST trên hệ của mình gửi account_ref, verified_mst, verification_ref (target_org_ref tùy chọn).
+func (s *Service) ConnectorClaim(ctx context.Context, id uuid.UUID, in ClaimInput) (ClaimReport, error) {
+	p, call, err := s.connectorCall(ctx, "claim", in.IdemKey, partyport.RoleHTXAnchorSync)
+	if err != nil {
+		return ClaimReport{}, err
+	}
+	in.DryRun = false
+	call.AnchorID = &id
+	if m, err := domain.NormalizeMST(in.VerifiedMST); err == nil {
+		call.MST = &m
+	}
+	rep, err := s.claim(ctx, p, id, in, &call)
+	if err != nil {
+		return ClaimReport{}, s.recordFailure(ctx, call, err)
+	}
+	return rep, nil
+}
+
 // ClaimFeed là nguồn feed htx_anchor_claims (apiclient/port.PublishedSource): mọi neo đã nhận quyền của tenant lưu ký,
-// đọc bằng vai r_cooperative của module (R-05). Không tài khoản HTX, không người xác minh, không PII.
+// đọc bằng vai r_party của module (R-05). Không tài khoản HTX, không người xác minh, không PII.
 type ClaimFeed struct{ Svc *Service }
 
 // claimRecord là một bản ghi của hợp đồng htx_anchor_claims.v1.
@@ -166,7 +189,7 @@ var provinceCodeRe = regexp.MustCompile(`^[0-9]{2}$`)
 
 // PublishedRecords trả mọi neo đã nhận quyền của tenant publisher (mã tỉnh publisherCode vào bản ghi), sắp theo anchor_id.
 func (f ClaimFeed) PublishedRecords(ctx context.Context, dataset string, publisher uuid.UUID, publisherCode string) ([]json.RawMessage, error) {
-	if dataset != apiclientport.FeedHTXAnchorClaims || publisher == uuid.Nil || !provinceCodeRe.MatchString(publisherCode) {
+	if dataset != FeedHTXAnchorClaims || publisher == uuid.Nil || !provinceCodeRe.MatchString(publisherCode) {
 		return nil, ErrUnknownFeed.WithDetail(dataset)
 	}
 	var out []json.RawMessage

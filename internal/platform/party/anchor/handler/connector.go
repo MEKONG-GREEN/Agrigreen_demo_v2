@@ -1,11 +1,14 @@
 package handler
 
-// Bề mặt neo HTX cho tài khoản dịch vụ bộ nối App Khuyến nông (#316, ADR-0061 mục 2 bước 1–3) — Application API, vai
-// kn_anchor_sync (client credentials, không MFA):
+// Bề mặt sổ neo HTX ở lõi cho tài khoản dịch vụ các hệ (#316, ADR-0061 mục 2 bước 1–3, bổ sung 30/11) — Application API,
+// client credentials, không MFA:
 //
-//	POST /v1/connector/htx-anchors          lập HTX tạm {name, admin_unit_code, mst?} — Idempotency-Key bắt buộc,
-//	                                        created_by_kind = kn cố định; trùng MST → 409 kèm existing_anchor_id
-//	GET  /v1/connector/htx-anchors?mst=     tra neo theo MST chuẩn hóa (404 nếu không có)
+//	POST /v1/connector/htx-anchors                  App KN (kn_anchor_sync): lập HTX tạm {name, admin_unit_code, mst?} —
+//	                                                Idempotency-Key bắt buộc, created_by_kind = kn; trùng MST → 409
+//	                                                kèm existing_anchor_id
+//	GET  /v1/connector/htx-anchors?mst=             kn_anchor_sync | htx_anchor_sync: tra neo theo MST (404 nếu không có)
+//	POST /v1/connector/htx-anchors/{anchor_id}/claim App HTX (htx_anchor_sync): nhận quyền {account_ref, verified_mst,
+//	                                                verification_ref, target_org_ref?}
 
 import (
 	"net/http"
@@ -13,8 +16,8 @@ import (
 
 	"github.com/gin-gonic/gin"
 
-	"github.com/MEKONG-GREEN/Agrigreen_demo_v2/internal/platform/cooperative/anchor/app"
-	"github.com/MEKONG-GREEN/Agrigreen_demo_v2/internal/platform/cooperative/anchor/domain"
+	"github.com/MEKONG-GREEN/Agrigreen_demo_v2/internal/platform/party/anchor/app"
+	"github.com/MEKONG-GREEN/Agrigreen_demo_v2/internal/platform/party/anchor/domain"
 	"github.com/MEKONG-GREEN/Agrigreen_demo_v2/internal/shared/httpx"
 	"github.com/MEKONG-GREEN/Agrigreen_demo_v2/internal/shared/idempotency"
 )
@@ -23,6 +26,7 @@ import (
 func (h Handler) RegisterApp(rg *gin.RouterGroup) {
 	rg.POST("/connector/htx-anchors", h.connectorCreate)
 	rg.GET("/connector/htx-anchors", h.connectorLookup)
+	rg.POST("/connector/htx-anchors/:anchor_id/claim", h.connectorClaim)
 }
 
 // connectorDTO chỉ trả trường bộ nối cần (không bí danh, tài khoản HTX, thỏa thuận).
@@ -62,4 +66,21 @@ func (h Handler) connectorLookup(c *gin.Context) {
 		return
 	}
 	c.JSON(http.StatusOK, connectorDTO(a))
+}
+
+func (h Handler) connectorClaim(c *gin.Context) {
+	id, ok := pathID(c)
+	if !ok {
+		return
+	}
+	in, ok := claimInput(c)
+	if !ok {
+		return
+	}
+	rep, err := h.Svc.ConnectorClaim(c.Request.Context(), id, in)
+	if err != nil {
+		httpx.Fail(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, rep)
 }

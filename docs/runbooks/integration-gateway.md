@@ -151,17 +151,19 @@ BRD Báo giá v1.3 FN-TI-02.07 (Đợt 2, chờ A2). Feed lớp `reference` dự
 - Log `integration.dataset_build_failed` dataset `price_board_daily` với `price.unknown_public_dataset`: sai `AG_INTEGRATION_PRICE_PUBLISHERS` hoặc thiếu bên dùng `kn` trong `PriceProfiles`. Một đơn vị lỗi → không phiên bản mới (feed giữ trạng thái cũ, không retract).
 - Website báo thiếu bảng giá ngày D: kiểm bảng giá ngày D đã **Đã duyệt** chưa (màn Kiểm duyệt & công bố); feed chỉ có sau lần dựng kế tiếp (≤ 15 phút).
 
-## #316 — Neo HTX đã nhận quyền cho App Khuyến nông (`htx_anchor_claims`)
+## #316 — Neo HTX đã nhận quyền (`htx_anchor_claims`)
 
-ADR-0061 mục 2 bước 3 (NDC-ANCHOR-SERVICE). Lớp tích hợp của sự kiện `pf.cooperative.htx_anchor.claimed`: feed lớp `reference` dựng ở job `apiclient_feed_build` từ `pf/cooperative` — mỗi neo đã nhận quyền một bản ghi (`entity_key = anchor_id`), không tài khoản HTX, không PII. App KN tạo/tra neo qua Application API `/v1/connector/htx-anchors` (vai `kn_anchor_sync`, client credentials) và đọc feed này qua cổng.
+ADR-0061 mục 2 bước 3 và bổ sung 30/11 (NDC-ANCHOR-SERVICE). Sổ định danh HTX theo mã số thuế ở lõi chung `pf/party` (`pf_party.htx_anchor*`). Lớp tích hợp của sự kiện `pf.party.htx_anchor.claimed`: feed lớp `reference` dựng ở job `apiclient_feed_build` từ `pf/party` — mỗi neo đã nhận quyền một bản ghi (`entity_key = anchor_id`), không tài khoản HTX, không PII. Tài khoản dịch vụ các hệ gọi Application API `/v1/connector/htx-anchors`: App KN (`kn_anchor_sync`) lập neo tạm và tra MST; App HTX (`htx_anchor_sync`) tra MST và nhận quyền (`POST /v1/connector/htx-anchors/{anchor_id}/claim`). Token của App KN cần claim `org_ref` = Nút TTKN tỉnh (Nút HTX tạo dưới Nút đó, trong phạm vi tỉnh).
 
 | Biến | Ý nghĩa |
 |---|---|
 | `AG_INTEGRATION_ANCHOR_PUBLISHERS` | Tenant lưu ký neo: `<mã tỉnh 2 số>=<tenant UUID>[,…]`, vd `89=<tenant chương trình An Giang>`. Rỗng → không dựng `htx_anchor_claims`. Sai dạng / trùng → worker không khởi động |
 
-**Cấp cho App KN.** Như website ở W11.81: khách hàng API → đăng ký `htx_anchor_claims` với scope `feed:htx_anchor_claims:read` → gói → khóa. Hợp đồng còn `proposed`: chỉ dev/test/UAT với `AG_GATEWAY_FEED_ALLOW_PROPOSED=1`.
+**Cấp cho App KN/App HTX.** Như website ở W11.81: khách hàng API → đăng ký `htx_anchor_claims` với scope `feed:htx_anchor_claims:read` → gói → khóa. Hợp đồng còn `proposed`: chỉ dev/test/UAT với `AG_GATEWAY_FEED_ALLOW_PROPOSED=1`.
 
-**Sự cố.** Log `integration.dataset_build_failed` dataset `htx_anchor_claims` với `cooperative.htx_anchor_feed_unknown`: sai `AG_INTEGRATION_ANCHOR_PUBLISHERS`. Vết kiểm toán lời gọi của tài khoản dịch vụ ở `pf_coop.htx_anchor_connector_call`.
+**Chuyển dữ liệu.** Migration `pf 20261129174901` chép một lần `pf_coop.htx_anchor*` sang `pf_party.htx_anchor*`; `pf 20261129174903` thu quyền ghi bảng cũ (chỉ đọc, không DROP). Đối soát: `psql -f scripts/ndc316-anchor-copy/count.sql` (phần 1 trước, phần 2 sau — cột `khop` phải `true`).
+
+**Sự cố.** Log `integration.dataset_build_failed` dataset `htx_anchor_claims` với `cooperative.htx_anchor_feed_unknown`: sai `AG_INTEGRATION_ANCHOR_PUBLISHERS`. Vết kiểm toán lời gọi của tài khoản dịch vụ ở `pf_party.htx_anchor_connector_call`. `cooperative.htx_anchor_htx_unavailable` (503): gốc lắp ráp chưa nối cổng hồ sơ/dữ liệu của hệ HTX cho sổ neo.
 
 ## W5.5 — MKG đọc danh bạ HTX/thửa qua feed
 

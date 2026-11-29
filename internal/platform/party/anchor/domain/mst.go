@@ -77,8 +77,8 @@ const (
 
 // Bên lập HTX tạm.
 const (
-	CreatedByKN  = "kn"
-	CreatedByMKG = "mkg"
+	CreatedByExtension = "kn"
+	CreatedByMKG       = "mkg"
 )
 
 // Trạng thái xác nhận trên mọi đường đọc cấp báo cáo (quy tắc người dùng 13/10/2026): HTX tạm vẫn được ghi, dữ

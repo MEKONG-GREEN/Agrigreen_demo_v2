@@ -4856,19 +4856,43 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Tài khoản dịch vụ App KN (vai kn_anchor_sync, #316): tra neo HTX theo mã số thuế chuẩn hóa
-         * @description ADR-0061 mục 2 bước 1. MST nhập có khoảng trắng/gạch được chuẩn hóa. Mọi lời gọi ghi vết kiểm toán
-         *     (pf_coop.htx_anchor_connector_call); không ghi được → 503 cooperative.htx_anchor_audit_unavailable.
+         * Tài khoản dịch vụ App KN hoặc App HTX (kn_anchor_sync | htx_anchor_sync, #316): tra neo HTX theo mã số thuế
+         * @description Sổ định danh HTX ở lõi chung pf/party (ADR-0061 mục 2, bổ sung 30/11). MST nhập có khoảng trắng/gạch được chuẩn hóa.
+         *     Mọi lời gọi ghi vết kiểm toán (pf_party.htx_anchor_connector_call); không ghi được → 503
+         *     cooperative.htx_anchor_audit_unavailable.
          */
         get: operations["connectorLookupHTXAnchor"];
         put?: never;
         /**
-         * Tài khoản dịch vụ App KN (vai kn_anchor_sync, #316): lập HTX tạm — Nút HTX + neo created_by = kn
+         * Tài khoản dịch vụ App KN (vai kn_anchor_sync, #316): lập HTX tạm ở lõi — Nút HTX + neo created_by = kn
          * @description ADR-0061 mục 2 bước 1. created_by luôn là kn. Gọi lại cùng Idempotency-Key → 200 cùng neo, không tạo Nút thứ hai.
          *     MST đã có neo → 409 cooperative.htx_anchor_mst_taken kèm existing_anchor_id (App KN gắn vào neo đã có).
          *     Nút HTX tạo trong phạm vi org_ref của token; không nhận người đại diện. Mọi lời gọi ghi vết kiểm toán.
          */
         post: operations["connectorCreateHTXAnchor"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/connector/htx-anchors/{anchor_id}/claim": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Tài khoản dịch vụ App HTX (vai htx_anchor_sync, #316): nhận quyền neo HTX theo mã số thuế đã xác minh
+         * @description ADR-0052, ADR-0061 mục 2 bước 2–3. Một lần mỗi neo, lũy đẳng (gọi lại cùng tài khoản + Nút → báo cáo đã ghi,
+         *     replayed = true), không chạy thử. Nút đích có dữ liệu → 409 cooperative.htx_anchor_claim_conflict kèm conflict_report;
+         *     neo đã nhận quyền bởi tài khoản/Nút khác → 409 cooperative.htx_anchor_already_claimed. Thành công phát đúng một sự
+         *     kiện pf.party.htx_anchor.claimed. Mọi lời gọi ghi vết kiểm toán.
+         */
+        post: operations["connectorClaimHTXAnchor"];
         delete?: never;
         options?: never;
         head?: never;
@@ -36745,6 +36769,54 @@ export interface operations {
             400: components["responses"]["Problem"];
             403: components["responses"]["Problem"];
             /** @description cooperative.htx_anchor_mst_taken (existing_anchor_id) | party.coop_name_taken */
+            409: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    connectorClaimHTXAnchor: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                anchor_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /**
+                     * Format: uuid
+                     * @description Tài khoản HTX đã kích hoạt (trên hệ HTX)
+                     */
+                    account_ref: string;
+                    /** @description Mã số thuế đã xác minh */
+                    verified_mst: string;
+                    /** @description Chứng cứ xác minh mã số thuế */
+                    verification_ref: string;
+                    /**
+                     * Format: uuid
+                     * @description Nút HTX đích (vắng = Nút tạm của neo)
+                     */
+                    target_org_ref?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Báo cáo nhận quyền (cùng dạng Admin API) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": Record<string, never>;
+                };
+            };
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
             409: components["responses"]["Problem"];
             422: components["responses"]["Problem"];
             503: components["responses"]["Problem"];

@@ -1,0 +1,57 @@
+{
+  "view": "pf_party_pub.v1_htx_anchor_aliases",
+  "directive": "pf_party_pub.htx_anchor_aliases/v1",
+  "owner": "pf/party",
+  "status": "published",
+  "package": "NDC-ANCHOR-SERVICE (#316)",
+  "migration": "pf 20261129174902",
+  "consumers": [
+    "r_cooperative (pf/cooperative: confirmation status, offline alias resolution, pf_cooperative_pub.v1_confirmations)"
+  ],
+  "purpose": "Core HTX identity ledger (ADR-0052, ADR-0061 addendum 30/11): each org node is an alias of one anchor, with the anchor's current node, status and immutable claim timestamp. Systems read confirmation status and resolve provisional nodes to the claimed node without reading pf_party tables. No tax code, no HTX account, no actor.",
+  "grain": "tenant x org alias",
+  "key": [
+    "tenant_id",
+    "org_ref"
+  ],
+  "closed_rule": "Current core projection. claimed_at is immutable; historical consumers apply their own reporting cutoff.",
+  "personal_data": false,
+  "columns": [
+    {
+      "name": "tenant_id",
+      "type": "uuid",
+      "nullable": false,
+      "description": "tenant id"
+    },
+    {
+      "name": "org_ref",
+      "type": "uuid",
+      "nullable": false,
+      "description": "org node that is an alias of the anchor"
+    },
+    {
+      "name": "anchor_id",
+      "type": "uuid",
+      "nullable": false,
+      "description": "anchor id"
+    },
+    {
+      "name": "anchor_org_ref",
+      "type": "uuid",
+      "nullable": false,
+      "description": "current org node of the anchor"
+    },
+    {
+      "name": "status",
+      "type": "text",
+      "nullable": false,
+      "description": "provisional | claimed"
+    },
+    {
+      "name": "claimed_at",
+      "type": "timestamptz",
+      "nullable": true,
+      "description": "claim time (claimed only)"
+    }
+  ]
+}

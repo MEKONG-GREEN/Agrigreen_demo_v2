@@ -1,4 +1,6 @@
-// Package app: use case của neo HTX (D2 — CEO 13/10/2026, ADR-0052) trong pf/cooperative.
+// Package app: use case của sổ neo HTX ở lõi chung pf/party (D2 — CEO 13/10/2026, ADR-0052; ADR-0061 bổ sung 30/11 —
+// #316 chuyển từ pf/cooperative). Lõi không đọc bảng của hệ HTX: hồ sơ HTX và mã số thuế qua partyport.CoopProfiles, số
+// dòng dữ liệu của Nút qua partyport.HTXData — đọc TRƯỚC giao dịch ghi sổ.
 //
 //   - Create: KN hoặc MKG lập HTX TẠM — gắn neo cho một Nút HTX (đã có hồ sơ) bằng MST chuẩn hóa hoặc mã tạm. MST đã
 //     có neo / đã gắn hồ sơ HTX khác → 409 (không gộp ngầm: bên lập sau dùng neo đã có — problem trả mã neo đó).
@@ -7,11 +9,11 @@
 //     giao dịch: sổ + bảng chiếu + bí danh + khóa nhận quyền), có chạy thử (dry_run), vết kiểm toán (details của dòng
 //     sổ) và báo cáo xung đột khi Nút đích đã có dữ liệu. Không sửa dòng nào của sổ dữ liệu — chỉ lật trạng thái xác
 //     nhận ("Chưa xác nhận" → "Đã xác nhận"), không sao chép dữ liệu.
-//     Nhận quyền thành công phát pf.cooperative.htx_anchor.claimed (outbox, cùng giao dịch — ADR-0061 mục 2 bước 3).
-//   - ConnectorCreate / ConnectorLookup (connector.go): bề mặt của tài khoản dịch vụ App KN (#316).
+//     Nhận quyền thành công phát pf.party.htx_anchor.claimed (outbox, cùng giao dịch — ADR-0061 mục 2 bước 3).
+//   - ConnectorCreate / ConnectorLookup / ConnectorClaim (connector.go): bề mặt tài khoản dịch vụ của các hệ (#316).
 //   - Backfill: neo cho HTX có trước D2 (chuyển dữ liệu hiện có sang mô hình đồng sở hữu), có chạy thử.
-//   - Confirmed / CurrentOrg: trạng thái xác nhận theo Nút (mọi đường đọc cấp báo cáo) và phân giải bí danh (đồng bộ
-//     ngoại tuyến sau nhận quyền).
+//
+// Hệ HTX đọc trạng thái xác nhận và phân giải bí danh qua view công bố pf_party_pub.v1_htx_anchor_aliases.
 package app
 
 import (
@@ -19,15 +21,15 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
-	"github.com/MEKONG-GREEN/Agrigreen_demo_v2/internal/platform/cooperative/anchor/domain"
-	"github.com/MEKONG-GREEN/Agrigreen_demo_v2/internal/platform/cooperative/anchor/store"
-	"github.com/MEKONG-GREEN/Agrigreen_demo_v2/internal/platform/cooperative/port"
+	"github.com/MEKONG-GREEN/Agrigreen_demo_v2/internal/platform/party/anchor/domain"
+	"github.com/MEKONG-GREEN/Agrigreen_demo_v2/internal/platform/party/anchor/store"
 	partyport "github.com/MEKONG-GREEN/Agrigreen_demo_v2/internal/platform/party/port"
 	"github.com/MEKONG-GREEN/Agrigreen_demo_v2/internal/shared/authz"
 	"github.com/MEKONG-GREEN/Agrigreen_demo_v2/internal/shared/clock"
@@ -39,19 +41,15 @@ import (
 	"github.com/MEKONG-GREEN/Agrigreen_demo_v2/internal/shared/tenant"
 )
 
-// Vai (đã khai ở pf/party, pf/accounts — không khai lại ở cooperative/port để không đổi tập quyền của module).
-const (
-	roleRegistryAdmin   = "registry_admin"
-	roleKNNationalAdmin = "kn_national_admin"
-	roleKNProvinceAdmin = "kn_province_admin"
-)
-
 var (
-	readRoles    = []string{roleRegistryAdmin, authz.RolePlatformAdmin, roleKNNationalAdmin, roleKNProvinceAdmin}
-	knCreateRole = readRoles
+	readRoles = []string{partyport.RoleRegistryAdmin, authz.RolePlatformAdmin, partyport.RoleKNNationalAdmin,
+		partyport.RoleKNProvinceAdmin}
+	extensionCreateRoles = readRoles
 	// MKG vận hành nền tảng: lập HTX tạm "do MKG" cần platform_admin (giả định ADR-0052 §4).
 	mkgCreateRole = []string{authz.RolePlatformAdmin}
-	adminRoles    = []string{roleRegistryAdmin, authz.RolePlatformAdmin}
+	adminRoles    = []string{partyport.RoleRegistryAdmin, authz.RolePlatformAdmin}
+	// createRoles: vai được lập HTX tạm theo bên lập (created_by) — bảng cấu hình, lõi không rẽ nhánh theo mã ứng dụng.
+	createRoles = map[string][]string{domain.CreatedByExtension: extensionCreateRoles, domain.CreatedByMKG: mkgCreateRole}
 )
 
 // Mã lỗi (docs/errors.md — pf/cooperative, neo HTX D2).
@@ -76,13 +74,18 @@ var (
 	ErrClaimConflict = problem.New(http.StatusConflict, "cooperative.htx_anchor_claim_conflict",
 		"Nút HTX đích đã có dữ liệu — xem conflict_report, xử lý trùng lặp trước khi nhận quyền")
 	ErrCreatedBy = problem.New(http.StatusUnprocessableEntity, "cooperative.htx_anchor_created_by", "created_by phải là kn hoặc mkg")
+	// ErrHTXUnavailable: gốc lắp ráp chưa nối cổng hồ sơ / dữ liệu của hệ HTX.
+	ErrHTXUnavailable = problem.New(http.StatusServiceUnavailable, "cooperative.htx_anchor_htx_unavailable",
+		"Chưa nối cổng hồ sơ/dữ liệu của hệ HTX cho sổ neo")
 )
 
 // Service là use case neo HTX.
 type Service struct {
-	Creator partyport.CooperativeRegistrar // cổng tạo Nút + hồ sơ, chỉ dùng khi new_cooperative
-	DB      tenant.Beginner                // đã bọc vai r_cooperative
-	Clock   clock.Clock
+	Creator  partyport.CooperativeRegistrar // cổng tạo Nút + hồ sơ, chỉ dùng khi new_cooperative
+	Profiles partyport.CoopProfiles         // hồ sơ HTX và chủ mã số thuế (hệ HTX)
+	Data     partyport.HTXData              // số dòng dữ liệu hệ HTX của Nút (báo cáo nhận quyền)
+	DB       tenant.Beginner                // đã bọc vai r_party
+	Clock    clock.Clock
 	// failAfterWrite (chỉ kiểm thử): lỗi trả sau khi ghi xong mọi dòng của nhận quyền, trước commit.
 	failAfterWrite func() error
 }
@@ -110,6 +113,50 @@ func normMST(raw string) (string, error) {
 	return m, nil
 }
 
+// orgFacts là dữ kiện hệ HTX của một Nút, đọc qua cổng TRƯỚC giao dịch ghi sổ.
+type orgFacts struct {
+	profile  bool      // Nút có hồ sơ HTX
+	taxCode  string    // mã số thuế trong hồ sơ
+	mstOwner uuid.UUID // Nút có hồ sơ mang MST cần gắn (uuid.Nil = chưa có)
+}
+
+// facts đọc hồ sơ của org và chủ của mst (nếu có) qua partyport.CoopProfiles, tenant của context (= tenant người gọi).
+func (s *Service) facts(ctx context.Context, org uuid.UUID, mst *string) (orgFacts, error) {
+	if s.Profiles == nil {
+		return orgFacts{}, ErrHTXUnavailable
+	}
+	profs, err := s.Profiles.Profiles(ctx, []uuid.UUID{org})
+	if err != nil {
+		return orgFacts{}, err
+	}
+	var f orgFacts
+	if p, ok := profs[org]; ok {
+		f.profile, f.taxCode = true, p.TaxCode
+	}
+	if mst != nil {
+		if f.mstOwner, err = s.Profiles.TaxCodeOwner(ctx, *mst); err != nil {
+			return orgFacts{}, err
+		}
+	}
+	return f, nil
+}
+
+// counts đọc số dòng dữ liệu hệ HTX của từng Nút qua partyport.HTXData, tenant của context.
+func (s *Service) counts(ctx context.Context, orgs []uuid.UUID) (map[uuid.UUID]partyport.HTXDataCounts, error) {
+	if s.Data == nil {
+		return nil, ErrHTXUnavailable
+	}
+	out := make(map[uuid.UUID]partyport.HTXDataCounts, len(orgs))
+	for _, o := range orgs {
+		c, err := s.Data.DataCounts(ctx, o)
+		if err != nil {
+			return nil, err
+		}
+		out[o] = c
+	}
+	return out, nil
+}
+
 func taken(a *store.Anchor) error {
 	return ErrMSTTaken.With("existing_anchor_id", a.AnchorID.String()).With("existing_created_by", a.CreatedByKind).
 		With("existing_status", a.Status)
@@ -127,12 +174,8 @@ type CreateInput struct {
 
 // Create lập neo HTX tạm. Trả (neo, đã có từ trước theo IdemKey).
 func (s *Service) Create(ctx context.Context, in CreateInput) (Anchor, bool, error) {
-	roles := knCreateRole
-	switch in.CreatedBy {
-	case domain.CreatedByKN:
-	case domain.CreatedByMKG:
-		roles = mkgCreateRole
-	default:
+	roles, ok := createRoles[in.CreatedBy]
+	if !ok {
 		return Anchor{}, false, ErrCreatedBy
 	}
 	p, err := authz.Require(ctx, roles...)
@@ -217,9 +260,13 @@ func (s *Service) create(ctx context.Context, p authz.Principal, in CreateInput,
 		in.OrgRef = org
 	}
 	idem := "anchor-create:" + in.IdemKey
+	f, err := s.facts(ctx, in.OrgRef, mst)
+	if err != nil {
+		return Anchor{}, false, err
+	}
 	var out Anchor
 	var replayed bool
-	err := s.tx(ctx, p.TenantID, func(tx pgx.Tx) error {
+	err = s.tx(ctx, p.TenantID, func(tx pgx.Tx) error {
 		if prev, err := store.EventByIdem(ctx, tx, idem); err != nil || prev != nil {
 			if prev == nil {
 				return err
@@ -230,7 +277,7 @@ func (s *Service) create(ctx context.Context, p authz.Principal, in CreateInput,
 			}
 			return record(ctx, tx, call, "replayed", out.AnchorID)
 		}
-		a, err := s.insertAnchor(ctx, tx, p, in.OrgRef, in.CreatedBy, mst, agreement, "provisional_created", idem)
+		a, err := s.insertAnchor(ctx, tx, p, in.OrgRef, f, in.CreatedBy, mst, agreement, "provisional_created", idem)
 		if err != nil {
 			return err
 		}
@@ -256,14 +303,10 @@ func (s *Service) load(ctx context.Context, tx pgx.Tx, id uuid.UUID, out *Anchor
 	return nil
 }
 
-// insertAnchor kiểm Nút + MST rồi ghi sổ, bảng chiếu, bí danh trong giao dịch tx.
-func (s *Service) insertAnchor(ctx context.Context, tx pgx.Tx, p authz.Principal, org uuid.UUID, by string, mst, agreement *string,
-	action, idem string) (store.Anchor, error) {
-	prof, err := store.ProfileByOrg(ctx, tx, org)
-	if err != nil {
-		return store.Anchor{}, err
-	}
-	if prof == nil {
+// insertAnchor kiểm Nút (dữ kiện hệ HTX f đã đọc trước) + MST rồi ghi sổ, bảng chiếu, bí danh trong giao dịch tx.
+func (s *Service) insertAnchor(ctx context.Context, tx pgx.Tx, p authz.Principal, org uuid.UUID, f orgFacts, by string,
+	mst, agreement *string, action, idem string) (store.Anchor, error) {
+	if !f.profile {
 		return store.Anchor{}, ErrOrgNotCooperative.WithField("org_ref", "không có hồ sơ HTX")
 	}
 	if cur, err := store.ByOrg(ctx, tx, org); err != nil || cur != nil {
@@ -276,8 +319,8 @@ func (s *Service) insertAnchor(ctx context.Context, tx pgx.Tx, p authz.Principal
 	key := domain.TempCode(id)
 	if mst != nil {
 		key = *mst
-		if prof.TaxCode != "" && prof.TaxCode != *mst {
-			return store.Anchor{}, ErrProfileMismatch.With("profile_tax_code", prof.TaxCode)
+		if f.taxCode != "" && f.taxCode != *mst {
+			return store.Anchor{}, ErrProfileMismatch.With("profile_tax_code", f.taxCode)
 		}
 		if cur, err := store.ByKey(ctx, tx, *mst); err != nil || cur != nil {
 			if cur != nil {
@@ -285,11 +328,8 @@ func (s *Service) insertAnchor(ctx context.Context, tx pgx.Tx, p authz.Principal
 			}
 			return store.Anchor{}, err
 		}
-		if other, err := store.ProfileByTaxCode(ctx, tx, *mst); err != nil || (other != nil && other.OrgRef != org) {
-			if err != nil {
-				return store.Anchor{}, err
-			}
-			return store.Anchor{}, ErrMSTTaken.With("existing_org_ref", other.OrgRef.String())
+		if f.mstOwner != uuid.Nil && f.mstOwner != org {
+			return store.Anchor{}, ErrMSTTaken.With("existing_org_ref", f.mstOwner.String())
 		}
 	}
 	now := s.Clock.Now()
@@ -385,7 +425,7 @@ func (s *Service) List(ctx context.Context, f store.Filter) ([]Anchor, *uuid.UUI
 
 // AttachMST gắn MST cho neo mã tạm.
 func (s *Service) AttachMST(ctx context.Context, id uuid.UUID, raw, idemKey string) (Anchor, error) {
-	p, err := authz.Require(ctx, append(append([]string{}, adminRoles...), roleKNNationalAdmin, roleKNProvinceAdmin)...)
+	p, err := authz.Require(ctx, append(append([]string{}, adminRoles...), partyport.RoleKNNationalAdmin, partyport.RoleKNProvinceAdmin)...)
 	if err != nil {
 		return Anchor{}, err
 	}
@@ -394,6 +434,23 @@ func (s *Service) AttachMST(ctx context.Context, id uuid.UUID, raw, idemKey stri
 		return Anchor{}, err
 	}
 	idem := "anchor-mst:" + id.String() + ":" + idemKey
+	// Dữ kiện hệ HTX của Nút hiện hành đọc trước giao dịch (Nút của neo chỉ đổi khi nhận quyền — neo đó đã có MST).
+	var org uuid.UUID
+	if err := s.tx(ctx, p.TenantID, func(tx pgx.Tx) error {
+		a, err := store.ByID(ctx, tx, id, false)
+		if a != nil {
+			org = a.OrgRef
+		}
+		return err
+	}); err != nil {
+		return Anchor{}, err
+	}
+	var f orgFacts
+	if org != uuid.Nil {
+		if f, err = s.facts(ctx, org, &mst); err != nil {
+			return Anchor{}, err
+		}
+	}
 	var out Anchor
 	err = s.tx(ctx, p.TenantID, func(tx pgx.Tx) error {
 		if prev, err := store.EventByIdem(ctx, tx, idem); err != nil || prev != nil {
@@ -421,20 +478,11 @@ func (s *Service) AttachMST(ctx context.Context, id uuid.UUID, raw, idemKey stri
 			}
 			return err
 		}
-		for _, org := range []uuid.UUID{a.OrgRef} {
-			prof, err := store.ProfileByOrg(ctx, tx, org)
-			if err != nil {
-				return err
-			}
-			if prof != nil && prof.TaxCode != "" && prof.TaxCode != mst {
-				return ErrProfileMismatch.With("profile_tax_code", prof.TaxCode)
-			}
+		if f.taxCode != "" && f.taxCode != mst {
+			return ErrProfileMismatch.With("profile_tax_code", f.taxCode)
 		}
-		if other, err := store.ProfileByTaxCode(ctx, tx, mst); err != nil || (other != nil && other.OrgRef != a.OrgRef) {
-			if err != nil {
-				return err
-			}
-			return ErrMSTTaken.With("existing_org_ref", other.OrgRef.String())
+		if f.mstOwner != uuid.Nil && f.mstOwner != a.OrgRef {
+			return ErrMSTTaken.With("existing_org_ref", f.mstOwner.String())
 		}
 		ev := store.Event{ID: ids.New(), TenantID: p.TenantID, AnchorID: id, Action: "mst_attached", AnchorKey: mst, MST: &mst,
 			CreatedByKind: a.CreatedByKind, ProvisionalOrgRef: a.ProvisionalOrgRef, OrgRef: a.OrgRef, AgreementRef: a.AgreementRef,
@@ -474,15 +522,15 @@ type Party struct {
 
 // Moved là số dòng (không sao chép) chuyển chủ từ bên tạm sang HTX, theo Nút.
 type Moved struct {
-	OrgRef uuid.UUID        `json:"org_ref"`
-	Counts store.DataCounts `json:"counts"`
+	OrgRef uuid.UUID               `json:"org_ref"`
+	Counts partyport.HTXDataCounts `json:"counts"`
 }
 
 // Conflict là một mục của báo cáo xung đột.
 type Conflict struct {
-	OrgRef uuid.UUID        `json:"org_ref"`
-	Reason string           `json:"reason"`
-	Counts store.DataCounts `json:"counts"`
+	OrgRef uuid.UUID               `json:"org_ref"`
+	Reason string                  `json:"reason"`
+	Counts partyport.HTXDataCounts `json:"counts"`
 }
 
 // ClaimReport là kết quả (và vết kiểm toán) của nhận quyền.
@@ -518,6 +566,51 @@ func (s *Service) Claim(ctx context.Context, id uuid.UUID, in ClaimInput) (Claim
 	if err != nil {
 		return ClaimReport{}, err
 	}
+	return s.claim(ctx, p, id, in, nil)
+}
+
+// claimFacts là dữ kiện hệ HTX của nhận quyền, đọc qua cổng TRƯỚC giao dịch ghi sổ.
+type claimFacts struct {
+	counts map[uuid.UUID]partyport.HTXDataCounts // theo Nút: bí danh của neo và Nút đích
+	target orgFacts                              // hồ sơ Nút đích (khi khác Nút hiện hành)
+}
+
+func (s *Service) claimFacts(ctx context.Context, tid, id, target uuid.UUID) (claimFacts, error) {
+	var a *store.Anchor
+	var aliases []uuid.UUID
+	if err := s.tx(ctx, tid, func(tx pgx.Tx) error {
+		var err error
+		if a, err = store.ByID(ctx, tx, id, false); err != nil || a == nil || a.Status == domain.StatusClaimed {
+			return err
+		}
+		aliases, err = store.Aliases(ctx, tx, id)
+		return err
+	}); err != nil || a == nil || a.Status == domain.StatusClaimed {
+		return claimFacts{}, err // giao dịch ghi sổ trả không có neo / lũy đẳng / đã nhận quyền
+	}
+	if target == uuid.Nil {
+		target = a.ProvisionalOrgRef
+	}
+	orgs := aliases
+	if target != a.OrgRef {
+		orgs = append(slices.Clone(aliases), target)
+	}
+	var f claimFacts
+	var err error
+	if f.counts, err = s.counts(ctx, orgs); err != nil {
+		return claimFacts{}, err
+	}
+	if target != a.OrgRef {
+		if f.target, err = s.facts(ctx, target, nil); err != nil {
+			return claimFacts{}, err
+		}
+	}
+	return f, nil
+}
+
+// claim là lõi của Claim sau kiểm vai; call != nil: lời gọi của tài khoản dịch vụ hệ HTX (ConnectorClaim) — dòng vết
+// kiểm toán ghi cùng giao dịch trả kết quả.
+func (s *Service) claim(ctx context.Context, p authz.Principal, id uuid.UUID, in ClaimInput, call *store.ConnectorCall) (ClaimReport, error) {
 	if in.AccountRef == uuid.Nil {
 		return ClaimReport{}, problem.Validation.WithField("account_ref", "bắt buộc — tài khoản HTX đã kích hoạt")
 	}
@@ -526,6 +619,10 @@ func (s *Service) Claim(ctx context.Context, id uuid.UUID, in ClaimInput) (Claim
 		return ClaimReport{}, problem.Validation.WithField("verification_ref", "3–200 ký tự — chứng cứ xác minh mã số thuế")
 	}
 	idem := "anchor-claim:" + id.String() + ":" + in.IdemKey
+	f, err := s.claimFacts(ctx, p.TenantID, id, in.TargetOrgRef)
+	if err != nil {
+		return ClaimReport{}, err
+	}
 	var rep ClaimReport
 	run := func(tx pgx.Tx) error {
 		if !in.DryRun {
@@ -537,7 +634,7 @@ func (s *Service) Claim(ctx context.Context, id uuid.UUID, in ClaimInput) (Claim
 					return err
 				}
 				rep.Replayed = true
-				return nil
+				return record(ctx, tx, call, "replayed", id)
 			}
 		}
 		a, err := store.ByID(ctx, tx, id, !in.DryRun)
@@ -566,7 +663,7 @@ func (s *Service) Claim(ctx context.Context, id uuid.UUID, in ClaimInput) (Claim
 					}
 				}
 				rep.Replayed, rep.DryRun = true, in.DryRun
-				return nil
+				return record(ctx, tx, call, "replayed", id)
 			}
 			return ErrAlreadyClaimed.With("org_ref", a.OrgRef.String())
 		}
@@ -589,21 +686,13 @@ func (s *Service) Claim(ctx context.Context, id uuid.UUID, in ClaimInput) (Claim
 			return err
 		}
 		for _, org := range aliases {
-			c, err := store.CountData(ctx, tx, org)
-			if err != nil {
-				return err
-			}
-			rep.Moved = append(rep.Moved, Moved{OrgRef: org, Counts: c})
+			rep.Moved = append(rep.Moved, Moved{OrgRef: org, Counts: f.counts[org]})
 		}
 		if target != a.OrgRef {
-			prof, err := store.ProfileByOrg(ctx, tx, target)
-			if err != nil {
-				return err
-			}
-			if prof == nil {
+			if !f.target.profile {
 				return ErrOrgNotCooperative.WithField("target_org_ref", "không có hồ sơ HTX")
 			}
-			if prof.TaxCode != "" && prof.TaxCode != *a.MST {
+			if f.target.taxCode != "" && f.target.taxCode != *a.MST {
 				rep.Conflicts = append(rep.Conflicts, Conflict{OrgRef: target, Reason: "tax_code_differs"})
 			}
 			if other, err := store.ByOrg(ctx, tx, target); err != nil {
@@ -611,11 +700,7 @@ func (s *Service) Claim(ctx context.Context, id uuid.UUID, in ClaimInput) (Claim
 			} else if other != nil && other.AnchorID != id {
 				rep.Conflicts = append(rep.Conflicts, Conflict{OrgRef: target, Reason: "target_has_other_anchor"})
 			}
-			c, err := store.CountData(ctx, tx, target)
-			if err != nil {
-				return err
-			}
-			if c.Total() > 0 {
+			if c := f.counts[target]; c.Total() > 0 {
 				rep.Conflicts = append(rep.Conflicts, Conflict{OrgRef: target, Reason: "target_has_data", Counts: c})
 			}
 			t := target
@@ -656,16 +741,16 @@ func (s *Service) Claim(ctx context.Context, id uuid.UUID, in ClaimInput) (Claim
 			return err
 		}
 		// ADR-0061 mục 2 bước 3: đúng một sự kiện mỗi neo — cùng giao dịch với khóa nhận quyền (gọi lại trả ở trên).
-		if err := outbox.Enqueue(ctx, tx, outbox.Event{ID: ids.New(), TenantID: p.TenantID, Type: port.EventHTXAnchorClaimed,
-			SchemaVersion: 1, OccurredAt: now, TraceID: telemetry.TraceID(ctx), Producer: "pf/cooperative",
-			Payload: port.HTXAnchorClaimedV1{AnchorID: id, MST: *a.MST, CreatedBy: a.CreatedByKind, ProvisionalOrgRef: a.ProvisionalOrgRef,
+		if err := outbox.Enqueue(ctx, tx, outbox.Event{ID: ids.New(), TenantID: p.TenantID, Type: partyport.EventHTXAnchorClaimed,
+			SchemaVersion: 1, OccurredAt: now, TraceID: telemetry.TraceID(ctx), Producer: "pf/party",
+			Payload: partyport.HTXAnchorClaimedV1{AnchorID: id, MST: *a.MST, CreatedBy: a.CreatedByKind, ProvisionalOrgRef: a.ProvisionalOrgRef,
 				OrgRef: target, LedgerEventID: evID, ClaimedAt: now.UTC().Format(time.RFC3339Nano)}}); err != nil {
 			return err
 		}
 		if s.failAfterWrite != nil {
 			return s.failAfterWrite()
 		}
-		return nil
+		return record(ctx, tx, call, "claimed", id)
 	}
 	opts := pgx.TxOptions{}
 	if in.DryRun {
@@ -713,29 +798,47 @@ func (s *Service) Backfill(ctx context.Context, dryRun bool, limit int) (Backfil
 		limit = 500
 	}
 	res := BackfillResult{DryRun: dryRun, Items: []BackfillItem{}, Skipped: []BackfillSkip{}}
+	if s.Profiles == nil {
+		return BackfillResult{}, ErrHTXUnavailable
+	}
+	var orgs []uuid.UUID
+	if err := s.tx(ctx, p.TenantID, func(tx pgx.Tx) error {
+		var err error
+		orgs, err = store.UnanchoredCoops(ctx, tx, limit)
+		return err
+	}); err != nil {
+		return BackfillResult{}, err
+	}
+	// Hồ sơ (mã số thuế) qua cổng hệ HTX, trước giao dịch ghi sổ; Nút HTX không có hồ sơ không neo được (như Create).
+	profs, err := s.Profiles.Profiles(ctx, orgs)
+	if err != nil {
+		return BackfillResult{}, err
+	}
 	err = s.tx(ctx, p.TenantID, func(tx pgx.Tx) error {
-		profs, err := store.UnanchoredProfiles(ctx, tx, limit)
-		if err != nil {
-			return err
-		}
-		for _, pr := range profs {
+		for _, org := range orgs {
+			pr, ok := profs[org]
+			if !ok {
+				continue
+			}
 			var mst *string
 			if pr.TaxCode != "" {
 				if m, err := domain.NormalizeMST(pr.TaxCode); err == nil && m == pr.TaxCode {
 					mst = &m
 				} else {
-					res.Skipped = append(res.Skipped, BackfillSkip{OrgRef: pr.OrgRef, Reason: "tax_code_malformed_temp_code_used"})
+					res.Skipped = append(res.Skipped, BackfillSkip{OrgRef: org, Reason: "tax_code_malformed_temp_code_used"})
 				}
 			}
-			it := BackfillItem{OrgRef: pr.OrgRef, MST: mst}
+			it := BackfillItem{OrgRef: org, MST: mst}
 			if mst != nil {
 				res.WithMST++
 			} else {
 				res.TempCode++
 			}
 			if !dryRun {
-				a, err := s.insertAnchor(ctx, tx, p, pr.OrgRef, domain.CreatedByKN, mst, nil, "legacy_backfilled",
-					"anchor-backfill:"+pr.OrgRef.String())
+				// MST lấy từ chính hồ sơ của Nút → chủ của MST là Nút đó (mã số thuế hồ sơ duy nhất trong tenant).
+				f := orgFacts{profile: true, taxCode: pr.TaxCode, mstOwner: org}
+				a, err := s.insertAnchor(ctx, tx, p, org, f, domain.CreatedByExtension, mst, nil, "legacy_backfilled",
+					"anchor-backfill:"+org.String())
 				if err != nil {
 					return err
 				}
@@ -750,34 +853,5 @@ func (s *Service) Backfill(ctx context.Context, dryRun bool, limit int) (Backfil
 	return res, err
 }
 
-// Confirmed trả trạng thái đã xác nhận theo Nút trong tenant của context (không kiểm vai — bên gọi đã kiểm).
-func (s *Service) Confirmed(ctx context.Context, orgs []uuid.UUID) (map[uuid.UUID]bool, error) {
-	var out map[uuid.UUID]bool
-	err := tenant.FromCtxTx(ctx, s.DB, func(tx pgx.Tx) error {
-		var e error
-		out, e = store.Confirmed(ctx, tx, orgs)
-		return e
-	})
-	return out, err
-}
-
-// CurrentOrg phân giải Nút qua bí danh của neo (đồng bộ ngoại tuyến: bản ghi tạo dưới Nút tạm trước khi nhận quyền).
-func (s *Service) CurrentOrg(ctx context.Context, tid, org uuid.UUID) (uuid.UUID, error) {
-	cur := org
-	err := s.tx(ctx, tid, func(tx pgx.Tx) error {
-		var e error
-		cur, e = store.CurrentOrg(ctx, tx, org)
-		return e
-	})
-	return cur, err
-}
-
 // Now cho handler (thời điểm phản hồi).
 func (s *Service) Now() time.Time { return s.Clock.Now() }
-
-// ConfirmedAt returns claim state at the report cutoff; later claims cannot rewrite past status.
-func (s *Service) ConfirmedAt(ctx context.Context, orgs []uuid.UUID, at time.Time) (map[uuid.UUID]bool, error) {
-	var out map[uuid.UUID]bool
-	err := tenant.FromCtxTx(ctx, s.DB, func(tx pgx.Tx) error { var e error; out, e = store.ConfirmedAt(ctx, tx, orgs, &at); return e })
-	return out, err
-}
