@@ -202,6 +202,22 @@ func TestLegacyPublishedReaderAccessContract(t *testing.T) {
 		t.Fatal("#313 support export adds view access only")
 	}
 	additions.Access = append(additions.Access, support.Access...)
+	// NDC-SHARE-FIELD-SCOPE (#317): hệ HTX công bố 3 view hồ sơ dùng chung (phụ lục A ADR-0061) — các vai đã là thành viên
+	// r_cooperative_pub đọc được; lõi pf/party khai consumes.publications nên r_party thêm membership r_cooperative_pub
+	// (đọc mọi view của schema, mã lõi chỉ truy vấn confirmations, plots và 3 view shared_*).
+	ndcRaw, err := os.ReadFile("../tests/golden/ndc317-shared-htx-access-additions.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var ndc snapshot
+	if err := json.Unmarshal(ndcRaw, &ndc); err != nil {
+		t.Fatal(err)
+	}
+	if len(ndc.Roles) != 0 {
+		t.Fatal("#317 adds no role flag changes")
+	}
+	additions.Access = append(additions.Access, ndc.Access...)
+	additions.Memberships = append(additions.Memberships, ndc.Memberships...)
 	// #184 adds a new dormant capability role, not a change to any frozen OLD role.
 	// Keep its flags exact and leave Access/Memberships empty: any inherited or
 	// direct published-view grant to r_guestlink must still fail this snapshot.

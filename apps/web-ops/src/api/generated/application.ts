@@ -4910,7 +4910,7 @@ export interface paths {
          * Hồ sơ HTX theo nhóm trường cho bên nhận cấp quyền htx_profile (ADR-0061 phụ lục A)
          * @description Tài khoản dịch vụ của bên nhận (vai `mkg_sync`). Mỗi phần tử là một cấp quyền `htx_profile` mà tenant người gọi
          *     đã được duyệt (con trỏ theo `grant_id`). Nhóm 0 (`identity`: MST, mã neo, xã, trạng thái xác nhận, `claimed_at`)
-         *     luôn có, kể cả khi cấp quyền đã thu hồi hoặc hết hạn. Nhóm 1 `profile`, nhóm 2 `production` (chỉ tổng hợp theo HTX,
+         *     luôn có, kể cả khi cấp quyền đã thu hồi hoặc hết hạn. Dữ liệu HTX lấy từ view `pf_cooperative_pub.*` do hệ HTX công bố. Nhóm 1 `profile`, nhóm 2 `production` (chỉ tổng hợp theo HTX,
          *     không hộ, không thửa), nhóm 3 `representative` (kho định danh, nhãn đã che) và `plots` chỉ có khi `grant_status =
          *     active` và nhóm có trong `field_groups`; còn lại là `null`. Mỗi cấp quyền đọc được ghi một dòng sổ đọc ở tenant
          *     bên cấp trước khi trả dữ liệu (không ghi được → 503).
@@ -18237,9 +18237,12 @@ export interface components {
             cooperative_ref: string;
             /** @description Nhóm 0 — luôn có */
             identity: {
-                /** @description MST chuẩn hóa của neo; null = neo dùng mã tạm hoặc chưa có neo */
+                /** @description MST chuẩn hóa của neo — null tới khi sổ định danh HTX ở lõi (#316) được nối */
                 mst: string | null;
-                /** Format: uuid */
+                /**
+                 * Format: uuid
+                 * @description Mã neo — null tới khi sổ định danh HTX ở lõi (#316) được nối
+                 */
                 anchor_id: string | null;
                 commune_code: string | null;
                 /** @enum {string} */

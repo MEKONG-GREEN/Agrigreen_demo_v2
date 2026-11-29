@@ -86,8 +86,6 @@ type Sharing struct {
 	Approvals port.FourEyes
 	// Profiles (W3.3): vị trí hồ sơ HTX (pf/cooperative) cho danh bạ HTX của bên nhận. Nil → toạ độ null.
 	Profiles port.CoopProfiles
-	// HTX (NDC-SHARE-FIELD-SCOPE): dữ liệu pf_coop của một HTX cho hợp đồng đọc hồ sơ HTX. Nil → 503.
-	HTX port.SharedHTX
 	// Vault: kho định danh — người đại diện HTX (nhóm 3). Nil → người đại diện "không đọc được".
 	Vault client.Client
 }

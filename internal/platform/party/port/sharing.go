@@ -158,6 +158,14 @@ const (
 // FieldGroups là mọi nhóm trường hợp lệ (khớp CHECK share_grant_terms_fields).
 var FieldGroups = []string{FieldGroupProfile, FieldGroupProduction, FieldGroupRepresentative, FieldGroupPlots}
 
+// Hợp đồng HTX công bố mà hợp đồng đọc hồ sơ HTX (htx_profile) đọc — lõi không đọc bảng pf_coop (ADR-0061 bổ sung
+// 30/11). confirmations/v1 là nguồn nhóm 0 tạm thời tới khi sổ định danh ở lõi (#316) gộp.
+//ag:readpubview pf_cooperative_pub.confirmations v1
+//ag:readpubview pf_cooperative_pub.plots v1
+//ag:readpubview pf_cooperative_pub.shared_profiles v1
+//ag:readpubview pf_cooperative_pub.shared_plot_totals v1
+//ag:readpubview pf_cooperative_pub.shared_open_seasons v1
+
 // ShareKinds là mọi loại hợp lệ (khớp CHECK của migration pf 000042, mở rộng ở pf 000046, pf 000080, pf 20261129165607).
 var ShareKinds = []string{KindCooperativeDirectory, KindPlotDirectory, KindSeasonHarvestDates, KindHTXCollectionResponses,
 	KindWaterwayRoutes,

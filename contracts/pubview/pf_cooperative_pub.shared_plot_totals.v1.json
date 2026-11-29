@@ -1,0 +1,45 @@
+{
+  "view": "pf_cooperative_pub.v1_shared_plot_totals",
+  "directive": "pf_cooperative_pub.shared_plot_totals/v1",
+  "owner": "pf/cooperative",
+  "status": "published",
+  "package": "NDC-SHARE-FIELD-SCOPE (#317)",
+  "migration": "pf 20261129174318",
+  "consumers": [
+    "pf/party: GET /v1/shared/htx-profiles, only after share_grant htx_profile check (r_party via r_cooperative_pub)"
+  ],
+  "purpose": "Group 2 of ADR-0061 annex A: plot count and total plot area in use (status <> retired) per HTX. No plot list.",
+  "grain": "tenant x cooperative",
+  "key": [
+    "tenant_id",
+    "cooperative_ref"
+  ],
+  "closed_rule": "Current native projections; no snapshot. Grantee reads only while the grant is active and carries the field group.",
+  "personal_data": false,
+  "columns": [
+    {
+      "name": "tenant_id",
+      "type": "uuid",
+      "nullable": false,
+      "description": "tenant id (custodial)"
+    },
+    {
+      "name": "cooperative_ref",
+      "type": "uuid",
+      "nullable": false,
+      "description": "cooperative org ref"
+    },
+    {
+      "name": "plot_count",
+      "type": "bigint",
+      "nullable": false,
+      "description": "plots with status <> retired"
+    },
+    {
+      "name": "plot_area_ha",
+      "type": "numeric",
+      "nullable": false,
+      "description": "sum of area_ha of those plots"
+    }
+  ]
+}

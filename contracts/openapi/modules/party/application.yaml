@@ -143,7 +143,7 @@ paths:
       description: |
         Tài khoản dịch vụ của bên nhận (vai `mkg_sync`). Mỗi phần tử là một cấp quyền `htx_profile` mà tenant người gọi
         đã được duyệt (con trỏ theo `grant_id`). Nhóm 0 (`identity`: MST, mã neo, xã, trạng thái xác nhận, `claimed_at`)
-        luôn có, kể cả khi cấp quyền đã thu hồi hoặc hết hạn. Nhóm 1 `profile`, nhóm 2 `production` (chỉ tổng hợp theo HTX,
+        luôn có, kể cả khi cấp quyền đã thu hồi hoặc hết hạn. Dữ liệu HTX lấy từ view `pf_cooperative_pub.*` do hệ HTX công bố. Nhóm 1 `profile`, nhóm 2 `production` (chỉ tổng hợp theo HTX,
         không hộ, không thửa), nhóm 3 `representative` (kho định danh, nhãn đã che) và `plots` chỉ có khi `grant_status =
         active` và nhóm có trong `field_groups`; còn lại là `null`. Mỗi cấp quyền đọc được ghi một dòng sổ đọc ở tenant
         bên cấp trước khi trả dữ liệu (không ghi được → 503).
@@ -423,8 +423,8 @@ components:
           description: Nhóm 0 — luôn có
           required: [mst, anchor_id, commune_code, confirmation_status, confirmation_label, claimed_at]
           properties:
-            mst: {type: [string, "null"], description: "MST chuẩn hóa của neo; null = neo dùng mã tạm hoặc chưa có neo"}
-            anchor_id: {type: [string, "null"], format: uuid}
+            mst: {type: [string, "null"], description: "MST chuẩn hóa của neo — null tới khi sổ định danh HTX ở lõi (#316) được nối"}
+            anchor_id: {type: [string, "null"], format: uuid, description: "Mã neo — null tới khi sổ định danh HTX ở lõi (#316) được nối"}
             commune_code: {type: [string, "null"]}
             confirmation_status: {type: string, enum: [confirmed, unconfirmed]}
             confirmation_label: {type: string}

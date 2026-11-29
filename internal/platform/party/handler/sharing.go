@@ -600,13 +600,13 @@ func optString(s string) *string {
 }
 
 func toSharedHTX(it app.SharedHTXProfile) sharedHTXDTO {
-	id := it.Identity
 	d := sharedHTXDTO{GrantID: it.GrantID.String(), Grantor: it.Grantor.String(), GrantStatus: it.GrantStatus, CooperativeRef: it.CooperativeRef.String(),
-		Identity:    sharedIdentityDTO{MST: id.MST, AnchorID: refStr(id.AnchorID), CommuneCode: optString(it.CommuneCode), ClaimedAt: timeStr(id.ClaimedAt)},
+		// MST, mã neo: null tới khi sổ định danh HTX ở lõi (#316) gộp.
+		Identity:    sharedIdentityDTO{CommuneCode: optString(it.CommuneCode), ClaimedAt: timeStr(it.Confirmation.ClaimedAt)},
 		FieldGroups: it.FieldGroups}
-	d.Identity.ConfirmationStatus, d.Identity.ConfirmationLabel = confirmation(id.Confirmed)
+	d.Identity.ConfirmationStatus, d.Identity.ConfirmationLabel = confirmation(it.Confirmation.Confirmed)
 	if p := it.Profile; p != nil {
-		d.Profile = &sharedProfileDTO{HeadOffice: optString(p.Address), EstablishedOn: dateStr(p.EstablishedOn), AreaHa: decStr(p.AreaHa),
+		d.Profile = &sharedProfileDTO{HeadOffice: p.HeadOffice, EstablishedOn: dateStr(p.EstablishedOn), AreaHa: decStr(p.AreaHa),
 			Lat: decStr(p.Lat), Lon: decStr(p.Lon), MemberHouseholds: p.MemberHouseholds}
 		if !p.UpdatedAt.IsZero() {
 			d.Profile.UpdatedAt = timeStr(&p.UpdatedAt)

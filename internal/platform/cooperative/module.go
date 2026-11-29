@@ -225,9 +225,6 @@ func (m *Module) Resolve() port.Resolve { return m.svc }
 // CoopProfiles cho pf/party: hồ sơ HTX (tạo HTX hai bước, màn HTX, danh bạ đối tác).
 func (m *Module) CoopProfiles() partyport.CoopProfiles { return m.member }
 
-// SharedHTX (NDC-SHARE-FIELD-SCOPE) cho pf/party: dữ liệu một HTX của hợp đồng đọc hồ sơ HTX cho bên nhận.
-func (m *Module) SharedHTX() partyport.SharedHTX { return memberapp.SharedHTX{Svc: m.member} }
-
 // CoopLocations (W5.5) cho party/port/grantlookup: vị trí hồ sơ HTX của bên cấp cho feed cooperative_directory.
 func (m *Module) CoopLocations() grantlookup.CoopLocations { return m.member }
 
