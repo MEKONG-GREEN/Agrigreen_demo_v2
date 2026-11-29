@@ -190,3 +190,12 @@ Báo cáo không tự chốt ba điểm sau. Bảng mục 1 ghi "chờ quyết" 
 1. **`pf/mechanization` (app CGH, khách hàng Cục KTHT):** xếp vào hệ MKG, hay coi là hệ thứ tư ngang KN/HTX/MKG? Tạm xếp MKG vì đây là sản phẩm khách hàng do Mekong Green vận hành, không phải dữ liệu HTX tự khai.
 2. **`pf/simulation` và `pf/waterway`:** đề xuất chuyển simulation sang MKG (gói 4.7) và giữ waterway ở lõi như lớp tham chiếu GIS. Nếu người dùng muốn giữ cả app SIM trên nền tảng thì bỏ gói 4.7, và D-09 xử lý bằng feed ngay trong vùng `pf`.
 3. **`pf/mrv`:** tạm xếp HTX vì hồ sơ MRV đi theo vụ và nhật ký HTX (`app/HTX/app.yaml:14`). Nếu chương trình carbon là của MKG thì `pf/mrv` sang MKG. Van `mrv_collection_evidence` (D-23) khi đó thành sự kiện nội bộ MKG.
+
+## 6. Người dùng đã quyết (30/11/2026)
+
+1. **`pf/mechanization` (CGH) là hệ thứ tư riêng**, ngang KN/HTX/MKG: nhóm người dùng và ranh giới riêng, chỉ trao đổi với HTX/MKG qua lõi. Mục 1 sửa "chờ quyết" thành "hệ CGH".
+2. **`pf/simulation` sang MKG, `pf/waterway` ở lõi** (theo đề xuất): giữ gói 4.7 NDC-MKG-SIM-MOVE.
+3. **`pf/mrv` là module của nền tảng dùng chung (lõi)**, không thuộc HTX hay MKG: các hệ đẩy bằng chứng xuống MRV qua hợp đồng; van `mrv_collection_evidence` (D-23) là hợp đồng lõi ↔ MKG.
+
+Hệ quả cho gói: thêm gói NDC-CGH-BOUNDARY (tách CGH thành hệ riêng: phụ thuộc port HTX của `pf/mechanization` chuyển sang hợp đồng, realm/vai riêng) — đề xuất cỡ M, phụ thuộc 4.2 NDC-MKG-EVENT-TYPES.
+
