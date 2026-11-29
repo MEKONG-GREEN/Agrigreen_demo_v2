@@ -16,6 +16,9 @@ const (
 	RoleCoopManager = "coop_manager"
 	// RoleCGHViewer: Cục KTHT xem bản đồ CGH — chỉ đọc hồ sơ HTX.
 	RoleCGHViewer = "cgh_viewer"
+	// RoleAnchorSync: tài khoản dịch vụ bộ nối App Khuyến nông (#316) — chỉ được tạo Nút HTX qua luồng Neo
+	// (RegisterCooperative, trong phạm vi org_ref của token); không có API sổ tổ chức nào khác.
+	RoleAnchorSync = "kn_anchor_sync"
 )
 
 // Sự kiện của sổ tổ chức (schema trong contracts/events/).

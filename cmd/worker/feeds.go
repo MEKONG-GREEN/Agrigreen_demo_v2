@@ -73,13 +73,23 @@ func apiclientFeedJobs(ctx context.Context, direct string, closeFn *func(), log 
 	if err != nil {
 		return nil, err
 	}
+	srcs, publishers := map[string]apiclientport.PublishedSource{}, map[string][]apiclientport.Publisher{}
 	if len(pubs) > 0 {
 		pm, err := price.New(pool, clk, assembly.PriceProfiles())
 		if err != nil {
 			return nil, err
 		}
-		mod.UsePublishedFeedSources(map[string]apiclientport.PublishedSource{apiclientport.FeedPriceBoardDaily: pm.PublicBoardFeed("")},
-			map[string][]apiclientport.Publisher{apiclientport.FeedPriceBoardDaily: pubs})
+		srcs[apiclientport.FeedPriceBoardDaily], publishers[apiclientport.FeedPriceBoardDaily] = pm.PublicBoardFeed(""), pubs
 	}
+	// #316 (ADR-0061 mục 2 bước 3): neo HTX đã nhận quyền (pf/cooperative, r_cooperative) cho feed htx_anchor_claims — chỉ
+	// khi có tenant lưu ký (AG_INTEGRATION_ANCHOR_PUBLISHERS); App KN đọc qua cổng tích hợp thay vì gọi trong tiến trình.
+	anchors, err := apiclient.AnchorPublishersFromEnv()
+	if err != nil {
+		return nil, err
+	}
+	if len(anchors) > 0 {
+		srcs[apiclientport.FeedHTXAnchorClaims], publishers[apiclientport.FeedHTXAnchorClaims] = coop.AnchorClaimFeed(), anchors
+	}
+	mod.UsePublishedFeedSources(srcs, publishers)
 	return mod.FeedJobs(interval, log), nil
 }

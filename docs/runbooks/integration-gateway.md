@@ -151,6 +151,18 @@ BRD Báo giá v1.3 FN-TI-02.07 (Đợt 2, chờ A2). Feed lớp `reference` dự
 - Log `integration.dataset_build_failed` dataset `price_board_daily` với `price.unknown_public_dataset`: sai `AG_INTEGRATION_PRICE_PUBLISHERS` hoặc thiếu bên dùng `kn` trong `PriceProfiles`. Một đơn vị lỗi → không phiên bản mới (feed giữ trạng thái cũ, không retract).
 - Website báo thiếu bảng giá ngày D: kiểm bảng giá ngày D đã **Đã duyệt** chưa (màn Kiểm duyệt & công bố); feed chỉ có sau lần dựng kế tiếp (≤ 15 phút).
 
+## #316 — Neo HTX đã nhận quyền cho App Khuyến nông (`htx_anchor_claims`)
+
+ADR-0061 mục 2 bước 3 (NDC-ANCHOR-SERVICE). Lớp tích hợp của sự kiện `pf.cooperative.htx_anchor.claimed`: feed lớp `reference` dựng ở job `apiclient_feed_build` từ `pf/cooperative` — mỗi neo đã nhận quyền một bản ghi (`entity_key = anchor_id`), không tài khoản HTX, không PII. App KN tạo/tra neo qua Application API `/v1/connector/htx-anchors` (vai `kn_anchor_sync`, client credentials) và đọc feed này qua cổng.
+
+| Biến | Ý nghĩa |
+|---|---|
+| `AG_INTEGRATION_ANCHOR_PUBLISHERS` | Tenant lưu ký neo: `<mã tỉnh 2 số>=<tenant UUID>[,…]`, vd `89=<tenant chương trình An Giang>`. Rỗng → không dựng `htx_anchor_claims`. Sai dạng / trùng → worker không khởi động |
+
+**Cấp cho App KN.** Như website ở W11.81: khách hàng API → đăng ký `htx_anchor_claims` với scope `feed:htx_anchor_claims:read` → gói → khóa. Hợp đồng còn `proposed`: chỉ dev/test/UAT với `AG_GATEWAY_FEED_ALLOW_PROPOSED=1`.
+
+**Sự cố.** Log `integration.dataset_build_failed` dataset `htx_anchor_claims` với `cooperative.htx_anchor_feed_unknown`: sai `AG_INTEGRATION_ANCHOR_PUBLISHERS`. Vết kiểm toán lời gọi của tài khoản dịch vụ ở `pf_coop.htx_anchor_connector_call`.
+
 ## W5.5 — MKG đọc danh bạ HTX/thửa qua feed
 
 ADR-0033 §2, §5. Feed lớp `partner` `cooperative_directory`, `plot_directory` thay `/v1/partner/cooperatives`, `/plots`; chạy **song song** với bề mặt cũ một kỳ phát hành (W5.10 gỡ).

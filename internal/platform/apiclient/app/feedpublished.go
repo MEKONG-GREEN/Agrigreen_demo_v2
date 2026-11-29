@@ -17,8 +17,9 @@ import (
 	"github.com/MEKONG-GREEN/Agrigreen_demo_v2/internal/platform/apiclient/port"
 )
 
-// PublishedFeeds là các feed tham chiếu của dữ liệu đã công bố có nguồn ở W11.81, theo thứ tự dựng.
-var PublishedFeeds = []string{port.FeedPriceBoardDaily}
+// PublishedFeeds là các feed tham chiếu của dữ liệu đã công bố có nguồn (W11.81 bảng giá; #316 neo HTX đã nhận quyền
+// — pf/cooperative), theo thứ tự dựng.
+var PublishedFeeds = []string{port.FeedPriceBoardDaily, port.FeedHTXAnchorClaims}
 
 // BuildPublished dựng một phiên bản của feed tham chiếu dataset từ mọi đơn vị công bố.
 func (s *Service) BuildPublished(ctx context.Context, dataset string) (BuildResult, error) {

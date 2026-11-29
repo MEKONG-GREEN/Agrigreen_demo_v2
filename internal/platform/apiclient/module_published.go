@@ -14,5 +14,10 @@ func (m *Module) UsePublishedFeedSources(src map[string]port.PublishedSource, pu
 
 // PricePublishersFromEnv đọc port.EnvPricePublishers (rỗng → không đơn vị nào, không dựng price_board_daily).
 func PricePublishersFromEnv() ([]port.Publisher, error) {
-	return port.ParsePublishers(os.Getenv(port.EnvPricePublishers))
+	return port.ParsePublishers(port.EnvPricePublishers, os.Getenv(port.EnvPricePublishers))
+}
+
+// AnchorPublishersFromEnv đọc port.EnvAnchorPublishers (rỗng → không tenant nào, không dựng htx_anchor_claims — #316).
+func AnchorPublishersFromEnv() ([]port.Publisher, error) {
+	return port.ParsePublishers(port.EnvAnchorPublishers, os.Getenv(port.EnvAnchorPublishers))
 }

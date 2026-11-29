@@ -6796,6 +6796,52 @@ paths:
         "403": {$ref: "#/components/responses/Problem"}
         "422": {$ref: "#/components/responses/Problem"}
         "503": {$ref: "#/components/responses/Problem"}
+  /v1/connector/htx-anchors:
+    get:
+      summary: "Tài khoản dịch vụ App KN (vai kn_anchor_sync, #316): tra neo HTX theo mã số thuế chuẩn hóa"
+      description: |
+        ADR-0061 mục 2 bước 1. MST nhập có khoảng trắng/gạch được chuẩn hóa. Mọi lời gọi ghi vết kiểm toán
+        (pf_coop.htx_anchor_connector_call); không ghi được → 503 cooperative.htx_anchor_audit_unavailable.
+      operationId: connectorLookupHTXAnchor
+      tags: [cropcycle]
+      parameters:
+        - {name: mst, in: query, required: true, schema: {type: string}}
+      responses:
+        "200": {description: Neo theo MST, content: {application/json: {schema: {$ref: "#/components/schemas/ConnectorHTXAnchor"}}}}
+        "403": {$ref: "#/components/responses/Problem"}
+        "404": {description: "cooperative.htx_anchor_not_found", $ref: "#/components/responses/Problem"}
+        "422": {description: "cooperative.htx_anchor_mst_malformed", $ref: "#/components/responses/Problem"}
+        "503": {$ref: "#/components/responses/Problem"}
+    post:
+      summary: "Tài khoản dịch vụ App KN (vai kn_anchor_sync, #316): lập HTX tạm — Nút HTX + neo created_by = kn"
+      description: |
+        ADR-0061 mục 2 bước 1. created_by luôn là kn. Gọi lại cùng Idempotency-Key → 200 cùng neo, không tạo Nút thứ hai.
+        MST đã có neo → 409 cooperative.htx_anchor_mst_taken kèm existing_anchor_id (App KN gắn vào neo đã có).
+        Nút HTX tạo trong phạm vi org_ref của token; không nhận người đại diện. Mọi lời gọi ghi vết kiểm toán.
+      operationId: connectorCreateHTXAnchor
+      tags: [cropcycle]
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [name, admin_unit_code]
+              properties:
+                name: {type: string, minLength: 1, maxLength: 200}
+                admin_unit_code: {type: string, description: "Mã xã còn hiệu lực"}
+                mst: {type: string, description: "Mã số thuế (10 số hoặc 10 + 3 số chi nhánh). Vắng = mã tạm"}
+      responses:
+        "200": {description: Gọi lặp cùng Idempotency-Key, content: {application/json: {schema: {$ref: "#/components/schemas/ConnectorHTXAnchor"}}}}
+        "201": {description: Đã lập, content: {application/json: {schema: {$ref: "#/components/schemas/ConnectorHTXAnchor"}}}}
+        "400": {description: "idempotency_key_required", $ref: "#/components/responses/Problem"}
+        "403": {$ref: "#/components/responses/Problem"}
+        "409": {description: "cooperative.htx_anchor_mst_taken (existing_anchor_id) | party.coop_name_taken", $ref: "#/components/responses/Problem"}
+        "422": {$ref: "#/components/responses/Problem"}
+        "503": {$ref: "#/components/responses/Problem"}
   /v1/partner/waterway/route:
     get:
       summary: Định tuyến đường thủy trên mạng đã phát hành của tenant bên cấp (loại waterway_routes, proto FM-05, ADR-0020)
@@ -21657,6 +21703,22 @@ components:
         geometry: {type: object, description: "GeoJSON MultiPolygon (EPSG:4326)"}
         revision: {type: integer}
         updated_at: {type: string, format: date-time}
+    ConnectorHTXAnchor:
+      type: object
+      description: "Neo HTX cho bộ nối App KN (#316) — không bí danh, tài khoản HTX, thỏa thuận"
+      required: [anchor_id, anchor_key, mst, temporary, status, created_by, org_ref, confirmation_status, confirmation_label, claimed_at, created_at]
+      properties:
+        anchor_id: {type: string, format: uuid}
+        anchor_key: {type: string, description: "MST chính tắc hoặc mã tạm TMP-XXXXXXXXXXXX"}
+        mst: {type: [string, "null"]}
+        temporary: {type: boolean}
+        status: {type: string, enum: [provisional, claimed]}
+        created_by: {type: string, enum: [kn, mkg]}
+        org_ref: {type: string, format: uuid, description: "Nút HTX hiện hành trên nền dùng chung"}
+        confirmation_status: {type: string, enum: [confirmed, unconfirmed]}
+        confirmation_label: {type: string, enum: ["Đã xác nhận", "Chưa xác nhận"]}
+        claimed_at: {type: [string, "null"], format: date-time}
+        created_at: {type: string, format: date-time}
     PartnerSeasonDates:
       type: object
       required: [season_ref, plot_ref, cooperative_ref, commune_code, season_code, season_year, sowing_date, expected_harvest_date, harvest_open_date, status, completed_at, cursor]

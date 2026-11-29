@@ -162,6 +162,12 @@ func (m *Module) RegisterApp(rg *gin.RouterGroup) {
 	if m.bilateralOn {
 		bilateralhttp.Handler{Svc: m.bilateral}.RegisterApp(rg)
 	}
+	anchorhttp.Handler{Svc: m.anchor}.RegisterApp(rg) // #316: /v1/connector/htx-anchors (tài khoản dịch vụ App KN)
+}
+
+// AnchorClaimFeed (#316) là nguồn feed tích hợp htx_anchor_claims (neo đã nhận quyền) cho job dựng feed của pf/apiclient.
+func (m *Module) AnchorClaimFeed() apiclientport.PublishedSource {
+	return anchorapp.ClaimFeed{Svc: m.anchor}
 }
 
 // Bilateral trả use case phía HTX của luồng song phương (kiểm thử, gốc lắp ráp).

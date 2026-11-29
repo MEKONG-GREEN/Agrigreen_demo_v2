@@ -7,6 +7,8 @@
 //     giao dịch: sổ + bảng chiếu + bí danh + khóa nhận quyền), có chạy thử (dry_run), vết kiểm toán (details của dòng
 //     sổ) và báo cáo xung đột khi Nút đích đã có dữ liệu. Không sửa dòng nào của sổ dữ liệu — chỉ lật trạng thái xác
 //     nhận ("Chưa xác nhận" → "Đã xác nhận"), không sao chép dữ liệu.
+//     Nhận quyền thành công phát pf.cooperative.htx_anchor.claimed (outbox, cùng giao dịch — ADR-0061 mục 2 bước 3).
+//   - ConnectorCreate / ConnectorLookup (connector.go): bề mặt của tài khoản dịch vụ App KN (#316).
 //   - Backfill: neo cho HTX có trước D2 (chuyển dữ liệu hiện có sang mô hình đồng sở hữu), có chạy thử.
 //   - Confirmed / CurrentOrg: trạng thái xác nhận theo Nút (mọi đường đọc cấp báo cáo) và phân giải bí danh (đồng bộ
 //     ngoại tuyến sau nhận quyền).
@@ -25,12 +27,15 @@ import (
 
 	"github.com/MEKONG-GREEN/Agrigreen_demo_v2/internal/platform/cooperative/anchor/domain"
 	"github.com/MEKONG-GREEN/Agrigreen_demo_v2/internal/platform/cooperative/anchor/store"
+	"github.com/MEKONG-GREEN/Agrigreen_demo_v2/internal/platform/cooperative/port"
 	partyport "github.com/MEKONG-GREEN/Agrigreen_demo_v2/internal/platform/party/port"
 	"github.com/MEKONG-GREEN/Agrigreen_demo_v2/internal/shared/authz"
 	"github.com/MEKONG-GREEN/Agrigreen_demo_v2/internal/shared/clock"
 	"github.com/MEKONG-GREEN/Agrigreen_demo_v2/internal/shared/ids"
 	"github.com/MEKONG-GREEN/Agrigreen_demo_v2/internal/shared/ledger"
+	"github.com/MEKONG-GREEN/Agrigreen_demo_v2/internal/shared/outbox"
 	"github.com/MEKONG-GREEN/Agrigreen_demo_v2/internal/shared/problem"
+	"github.com/MEKONG-GREEN/Agrigreen_demo_v2/internal/shared/telemetry"
 	"github.com/MEKONG-GREEN/Agrigreen_demo_v2/internal/shared/tenant"
 )
 
@@ -134,6 +139,12 @@ func (s *Service) Create(ctx context.Context, in CreateInput) (Anchor, bool, err
 	if err != nil {
 		return Anchor{}, false, err
 	}
+	return s.create(ctx, p, in, nil)
+}
+
+// create là lõi của Create sau bước kiểm vai theo created_by. call != nil: lời gọi của tài khoản dịch vụ App KN
+// (ConnectorCreate — vai đã kiểm, được tạo HTX mới không cần vai quản trị); dòng vết kiểm toán ghi cùng giao dịch trả kết quả.
+func (s *Service) create(ctx context.Context, p authz.Principal, in CreateInput, call *store.ConnectorCall) (Anchor, bool, error) {
 	var mst *string
 	if strings.TrimSpace(in.MST) != "" {
 		m, err := normMST(in.MST)
@@ -153,8 +164,10 @@ func (s *Service) Create(ctx context.Context, in CreateInput) (Anchor, bool, err
 		if in.OrgRef != uuid.Nil {
 			return Anchor{}, false, problem.Validation.WithField("new_cooperative", "chỉ chọn org_ref hoặc new_cooperative")
 		}
-		if _, err := authz.Require(ctx, adminRoles...); err != nil {
-			return Anchor{}, false, err
+		if call == nil {
+			if _, err := authz.Require(ctx, adminRoles...); err != nil {
+				return Anchor{}, false, err
+			}
 		}
 		if in.IdemKey == "" {
 			return Anchor{}, false, problem.IdempotencyRequired
@@ -169,7 +182,10 @@ func (s *Service) Create(ctx context.Context, in CreateInput) (Anchor, bool, err
 			}
 			if prev != nil {
 				found = true
-				return s.load(ctx, tx, prev.AnchorID, &existing)
+				if err := s.load(ctx, tx, prev.AnchorID, &existing); err != nil {
+					return err
+				}
+				return record(ctx, tx, call, "replayed", existing.AnchorID)
 			}
 			if mst != nil {
 				prior, err := store.ByKey(ctx, tx, *mst)
@@ -203,20 +219,23 @@ func (s *Service) Create(ctx context.Context, in CreateInput) (Anchor, bool, err
 	idem := "anchor-create:" + in.IdemKey
 	var out Anchor
 	var replayed bool
-	err = s.tx(ctx, p.TenantID, func(tx pgx.Tx) error {
+	err := s.tx(ctx, p.TenantID, func(tx pgx.Tx) error {
 		if prev, err := store.EventByIdem(ctx, tx, idem); err != nil || prev != nil {
 			if prev == nil {
 				return err
 			}
 			replayed = true
-			return s.load(ctx, tx, prev.AnchorID, &out)
+			if err := s.load(ctx, tx, prev.AnchorID, &out); err != nil {
+				return err
+			}
+			return record(ctx, tx, call, "replayed", out.AnchorID)
 		}
 		a, err := s.insertAnchor(ctx, tx, p, in.OrgRef, in.CreatedBy, mst, agreement, "provisional_created", idem)
 		if err != nil {
 			return err
 		}
 		out = view(a, []uuid.UUID{a.OrgRef})
-		return nil
+		return record(ctx, tx, call, "created", a.AnchorID)
 	})
 	return out, replayed, err
 }
@@ -634,6 +653,13 @@ func (s *Service) Claim(ctx context.Context, id uuid.UUID, in ClaimInput) (Claim
 			}
 		}
 		if err := store.SetClaimed(ctx, tx, id, target, in.AccountRef, p.ActorRef, now, evID, seq); err != nil {
+			return err
+		}
+		// ADR-0061 mục 2 bước 3: đúng một sự kiện mỗi neo — cùng giao dịch với khóa nhận quyền (gọi lại trả ở trên).
+		if err := outbox.Enqueue(ctx, tx, outbox.Event{ID: ids.New(), TenantID: p.TenantID, Type: port.EventHTXAnchorClaimed,
+			SchemaVersion: 1, OccurredAt: now, TraceID: telemetry.TraceID(ctx), Producer: "pf/cooperative",
+			Payload: port.HTXAnchorClaimedV1{AnchorID: id, MST: *a.MST, CreatedBy: a.CreatedByKind, ProvisionalOrgRef: a.ProvisionalOrgRef,
+				OrgRef: target, LedgerEventID: evID, ClaimedAt: now.UTC().Format(time.RFC3339Nano)}}); err != nil {
 			return err
 		}
 		if s.failAfterWrite != nil {

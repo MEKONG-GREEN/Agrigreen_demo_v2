@@ -22,6 +22,13 @@ const FeedPriceBoardDaily = "price_board_daily"
 // price_board_daily.
 const EnvPricePublishers = "AG_INTEGRATION_PRICE_PUBLISHERS"
 
+// FeedHTXAnchorClaims là tập neo HTX đã nhận quyền (NDC-ANCHOR-SERVICE #316, ADR-0061 mục 2 bước 3 — hợp đồng
+// contracts/integration/feeds/htx_anchor_claims.v1.json; nguồn pf/cooperative).
+const FeedHTXAnchorClaims = "htx_anchor_claims"
+
+// EnvAnchorPublishers: tenant lưu ký neo HTX phát vào htx_anchor_claims, cùng dạng EnvPricePublishers. Rỗng → không dựng.
+const EnvAnchorPublishers = "AG_INTEGRATION_ANCHOR_PUBLISHERS"
+
 // Publisher là một đơn vị công bố: tenant chủ dữ liệu và mã tỉnh (vào bản ghi, entity_key).
 type Publisher struct {
 	Tenant uuid.UUID
@@ -35,8 +42,8 @@ type PublishedSource interface {
 	PublishedRecords(ctx context.Context, dataset string, publisher uuid.UUID, publisherCode string) ([]json.RawMessage, error)
 }
 
-// ParsePublishers đọc giá trị dạng EnvPricePublishers. Mã tỉnh hoặc tenant trùng → lỗi.
-func ParsePublishers(v string) ([]Publisher, error) {
+// ParsePublishers đọc giá trị dạng EnvPricePublishers của biến env. Mã tỉnh hoặc tenant trùng → lỗi.
+func ParsePublishers(env, v string) ([]Publisher, error) {
 	var out []Publisher
 	seen := map[string]bool{}
 	for _, part := range strings.Split(v, ",") {
@@ -46,14 +53,14 @@ func ParsePublishers(v string) ([]Publisher, error) {
 		code, id, ok := strings.Cut(part, "=")
 		code, id = strings.TrimSpace(code), strings.TrimSpace(id)
 		if !ok || len(code) != 2 || code[0] < '0' || code[0] > '9' || code[1] < '0' || code[1] > '9' {
-			return nil, fmt.Errorf("%s: %q phải dạng <mã tỉnh 2 số>=<tenant UUID>", EnvPricePublishers, part)
+			return nil, fmt.Errorf("%s: %q phải dạng <mã tỉnh 2 số>=<tenant UUID>", env, part)
 		}
 		t, err := uuid.Parse(id)
 		if err != nil || t == uuid.Nil {
-			return nil, fmt.Errorf("%s: %q không phải UUID", EnvPricePublishers, id)
+			return nil, fmt.Errorf("%s: %q không phải UUID", env, id)
 		}
 		if seen[code] || seen[t.String()] {
-			return nil, fmt.Errorf("%s: trùng mã tỉnh hoặc tenant ở %q", EnvPricePublishers, part)
+			return nil, fmt.Errorf("%s: trùng mã tỉnh hoặc tenant ở %q", env, part)
 		}
 		seen[code], seen[t.String()] = true, true
 		out = append(out, Publisher{Tenant: t, Code: code})

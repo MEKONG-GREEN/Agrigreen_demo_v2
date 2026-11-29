@@ -135,6 +135,7 @@
       { "name": "billing_approver", "description": "G5 (pf/metering, Admin API — MFA): duyệt bảng kê sử dụng và tham số giá — không duyệt bảng kê do chính mình yêu cầu (R-56)" },
       { "name": "map_consumer", "description": "Ứng dụng tiêu thụ (TMS — mkg/logistics) đọc bản đồ chuẩn hóa GET /v1/geo/standard-map bằng tài khoản dịch vụ (GIS US-INT-02). Chỉ lớp nền không định danh, không có thửa" },
       { "name": "mkg_sync", "description": "Tài khoản dịch vụ tenant MKG (client agrigreen-mkg-sync): đọc bề mặt đối tác /v1/partner/* (danh bạ HTX, thửa, ngày thu hoạch, phản hồi HTX) — chỉ khi tenant chương trình đã duyệt cấp quyền chia sẻ loại đó (ADR-0020)" },
+      { "name": "kn_anchor_sync", "description": "Tài khoản dịch vụ bộ nối App Khuyến nông (client credentials, #316): chỉ tạo neo HTX tạm và tra neo theo MST ở /v1/connector/htx-anchors, trong phạm vi org_ref; mọi lời gọi ghi vết kiểm toán (ADR-0061)" },
       { "name": "login_totp_required", "description": "D24 (CEO 13/10/2026): vai ĐÁNH DẤU, không cấp trực tiếp — vai cán bộ KN và vai quản trị bắt MFA là vai tổng hợp chứa vai này; luồng \"agrigreen browser\" bắt TOTP, tự mở đăng ký ở lần đầu (accounts/port.LoginTOTPRoles)" },
       { "name": "offline_access", "description": "Refresh token ngoại tuyến (app hiện trường, tối đa 72 giờ không trực tuyến — mục 15)" },
       { "name": "default-roles-agrigreen", "description": "Vai mặc định của realm — KHÔNG gồm vai nghiệp vụ nào", "composite": true, "composites": { "realm": ["offline_access"] } }

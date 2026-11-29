@@ -1,0 +1,20 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://contracts.agrigreen.vn/events/pf.cooperative.htx_anchor.claimed/v1",
+  "title": "pf.cooperative.htx_anchor.claimed — payload",
+  "description": "HTX thật nhận quyền một neo HTX theo mã số thuế đã xác minh (ADR-0052; ADR-0061 mục 2 bước 3, NDC-ANCHOR-SERVICE #316). Phát đúng một lần mỗi neo, cùng giao dịch với dòng sổ claimed của pf_coop.htx_anchor_event; gọi lại hoặc chạy thử không phát. Hệ ngoài (App Khuyến nông) nhận qua feed tích hợp htx_anchor_claims để chuyển HTX tạm sang \"Đã xác nhận\". Không có tài khoản HTX, chứng cứ xác minh hay dữ liệu cá nhân.",
+  "x-event-type": "pf.cooperative.htx_anchor.claimed",
+  "x-schema-version": 1,
+  "x-producer": "pf/cooperative",
+  "type": "object",
+  "required": ["anchor_id", "mst", "created_by", "provisional_org_ref", "org_ref", "ledger_event_id", "claimed_at"],
+  "properties": {
+    "anchor_id":           { "type": "string", "format": "uuid" },
+    "mst":                 { "type": "string", "pattern": "^[0-9]{10}(-[0-9]{3})?$", "description": "Mã số thuế chuẩn hóa của neo" },
+    "created_by":          { "type": "string", "enum": ["kn", "mkg"], "description": "Bên lập HTX tạm" },
+    "provisional_org_ref": { "type": "string", "format": "uuid", "description": "Nút HTX tạm (Nút lập neo)" },
+    "org_ref":             { "type": "string", "format": "uuid", "description": "Nút hiện hành của neo sau nhận quyền" },
+    "ledger_event_id":     { "type": "string", "format": "uuid", "description": "Dòng sổ claimed (vết kiểm toán)" },
+    "claimed_at":          { "type": "string", "format": "date-time" }
+  }
+}
