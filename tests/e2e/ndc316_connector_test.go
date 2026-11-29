@@ -108,9 +108,10 @@ func TestConnectorServiceAccount_NDC316(t *testing.T) {
 		got.Str("confirmation_status") != "confirmed" {
 		t.Fatalf("sau nhận quyền: %s", trim(got.Raw))
 	}
-	// Vết kiểm toán: mọi lời gọi của tài khoản dịch vụ qua kiểm vai (KN: tạo, 409, tra ×3, ngoài phạm vi ×2; HTX: tra,
-	// nhận quyền).
-	if err := s.AdminPF().QueryRow(s.Ctx(), `SELECT count(*) FROM pf_party.htx_anchor_connector_call WHERE tenant_id = $1`, tid).Scan(&calls); err != nil || calls < 10 {
+	// Vết kiểm toán: mỗi lời gọi đã qua kiểm vai một dòng — KN: tạo, 409, tra ×3, ngoài phạm vi ×2; HTX: tra, nhận quyền.
+	// Gọi lại cùng Idempotency-Key do middleware trả phản hồi đã lưu; lời gọi bị chặn ở kiểm vai (403) không phải lời gọi
+	// trong scope của vai đó.
+	if err := s.AdminPF().QueryRow(s.Ctx(), `SELECT count(*) FROM pf_party.htx_anchor_connector_call WHERE tenant_id = $1`, tid).Scan(&calls); err != nil || calls != 9 {
 		t.Fatalf("vết kiểm toán: %d %v", calls, err)
 	}
 }
