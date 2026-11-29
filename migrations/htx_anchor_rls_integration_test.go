@@ -43,6 +43,8 @@ func TestHTXAnchorRLSAfterClaim_D2(t *testing.T) {
 	confirmed := func() bool {
 		t.Helper()
 		var ok bool
+		// View chạy RLS theo chủ view: đặt tenant lưu ký trước khi đọc (check() để lại tenant của KN).
+		scopeExec(ctx, t, tx, `SELECT set_config('app.tenant_id', $1, true)`, s.tid.String())
 		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM pf_party_pub.v1_htx_anchor_aliases
 		    WHERE org_ref = $1 AND status = 'claimed')`, s.c1).Scan(&ok); err != nil {
 			t.Fatal(err)

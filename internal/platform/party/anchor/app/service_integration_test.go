@@ -98,8 +98,18 @@ func (h htxFake) DataCounts(ctx context.Context, org uuid.UUID) (partyport.HTXDa
 func (f *fx) alias(org uuid.UUID) (uuid.UUID, bool) {
 	f.t.Helper()
 	cur, claimed := org, false
-	err := f.admin.QueryRow(context.Background(), `SELECT anchor_org_ref, status = 'claimed' FROM pf_party_pub.v1_htx_anchor_aliases
-	  WHERE tenant_id = $1 AND org_ref = $2`, f.tid, org).Scan(&cur, &claimed)
+	ctx := context.Background()
+	tx, err := f.admin.Begin(ctx)
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	// View chạy RLS theo chủ view: cần tenant của phiên.
+	if _, err := tx.Exec(ctx, `SELECT set_config('app.tenant_id', $1, true)`, f.tid.String()); err != nil {
+		f.t.Fatal(err)
+	}
+	err = tx.QueryRow(ctx, `SELECT anchor_org_ref, status = 'claimed' FROM pf_party_pub.v1_htx_anchor_aliases WHERE org_ref = $1`, org).
+		Scan(&cur, &claimed)
 	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 		f.t.Fatal(err)
 	}

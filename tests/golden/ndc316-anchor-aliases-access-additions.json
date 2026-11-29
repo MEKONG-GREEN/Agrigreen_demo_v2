@@ -1,0 +1,31 @@
+{
+  "Roles": [],
+  "Access": [
+    {
+      "Reader": "r_agg",
+      "View": "pf_party_pub.v1_htx_anchor_aliases"
+    },
+    {
+      "Reader": "r_cooperative",
+      "View": "pf_party_pub.v1_htx_anchor_aliases"
+    },
+    {
+      "Reader": "r_cooperative",
+      "View": "pf_party_pub.v1_org_tree"
+    },
+    {
+      "Reader": "r_extension",
+      "View": "pf_party_pub.v1_htx_anchor_aliases"
+    },
+    {
+      "Reader": "r_metrics",
+      "View": "pf_party_pub.v1_htx_anchor_aliases"
+    }
+  ],
+  "Memberships": [
+    {
+      "Reader": "r_cooperative",
+      "Granted": "r_party_pub"
+    }
+  ]
+}
