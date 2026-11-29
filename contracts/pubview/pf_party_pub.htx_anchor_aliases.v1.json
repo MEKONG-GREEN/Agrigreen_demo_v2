@@ -49,7 +49,7 @@
     },
     {
       "name": "claimed_at",
-      "type": "timestamptz",
+      "type": "timestamp with time zone",
       "nullable": true,
       "description": "claim time (claimed only)"
     }
