@@ -4975,6 +4975,10 @@ paths:
         `scope_node_ref`). `intra_platform` (đọc tại chỗ qua `k_ref.share_scope`, có hiệu lực từ W4.2): KHÔNG `kinds`;
         bắt buộc `module_table` (`<module>:<share>` có trong `shares` của module chủ — sai → 422 `party.share_table_not_shared`),
         `scope_node_ref` (Nút đang hoạt động của tenant bên cấp), `purpose_code`, `basis_ref` (mã thỏa thuận chia sẻ).
+
+        Hồ sơ HTX theo nhóm trường (NDC-SHARE-FIELD-SCOPE, ADR-0061 phụ lục A): `kinds = [htx_profile]` (không kèm loại
+        khác), bắt buộc `field_subject_ref`, `field_groups`, `purpose_code`, `basis_ref`. Bên nhận đọc qua
+        `GET /v1/shared/htx-profiles`. Phạm vi trường không đổi sau đề xuất (đổi = cấp quyền mới).
       operationId: proposeShareGrant
       tags: [party]
       parameters:
@@ -5000,6 +5004,11 @@ paths:
                 scope_node_ref: {type: string, format: uuid, description: "Chỉ intra_platform: Nút phạm vi của đơn vị chủ"}
                 purpose_code: {type: string, pattern: "^[a-z][a-z0-9-]{0,39}(\\.[a-z][a-z0-9-]{0,39}){0,3}$", description: "Mục đích có mã, vd khuyen-nong (bắt buộc với intra_platform)"}
                 basis_ref: {type: string, minLength: 3, maxLength: 200, description: "Mã thỏa thuận chia sẻ — căn cứ (bắt buộc với intra_platform)"}
+                field_subject_ref: {type: string, format: uuid, description: "Chỉ loại htx_profile (bắt buộc): Nút HTX đang hoạt động của bên cấp"}
+                field_groups:
+                  type: array
+                  description: "Chỉ loại htx_profile (bắt buộc, ≥ 1): nhóm trường của phụ lục A ADR-0061"
+                  items: {type: string, enum: [profile, production, representative, plots]}
       responses:
         "201":
           description: Đã đề xuất (gọi lặp cùng Idempotency-Key → như lần đầu)
@@ -8132,10 +8141,10 @@ components:
     # --- pf/party: cấp quyền chia sẻ (ADR-0020) ---
     ShareKind:
       type: string
-      enum: [cooperative_directory, plot_directory, season_harvest_dates, htx_collection_responses, waterway_routes, valve_hub, valve_collection, valve_mrv_evidence, dp_collection_volume, dp_hub_capacity, dp_mrv_package_status]
+      enum: [cooperative_directory, plot_directory, season_harvest_dates, htx_collection_responses, waterway_routes, valve_hub, valve_collection, valve_mrv_evidence, dp_collection_volume, dp_hub_capacity, dp_mrv_package_status, htx_profile]
     ShareGrant:
       type: object
-      required: [id, grantor_tenant_id, grantee_tenant_id, kinds, purpose, valid_from, valid_to, status, proposed_by, proposed_at, approved_by, approved_at, revoked_by, revoked_at, revoke_reason, grant_class, legacy_terms, module_table, scope_node_ref, purpose_code, basis_ref, last_reviewed_at, last_reviewed_by, review_due_at]
+      required: [id, grantor_tenant_id, grantee_tenant_id, kinds, purpose, valid_from, valid_to, status, proposed_by, proposed_at, approved_by, approved_at, revoked_by, revoked_at, revoke_reason, grant_class, legacy_terms, module_table, scope_node_ref, purpose_code, basis_ref, last_reviewed_at, last_reviewed_by, review_due_at, field_subject_ref, field_groups]
       properties:
         id: {type: string, format: uuid}
         grantor_tenant_id: {type: string, format: uuid}
@@ -8161,6 +8170,8 @@ components:
         last_reviewed_at: {type: [string, "null"], format: date-time}
         last_reviewed_by: {type: [string, "null"], format: uuid}
         review_due_at: {type: [string, "null"], format: date-time, description: "Hạn rà soát kế tiếp (chỉ cấp phép đang hiệu lực)"}
+        field_subject_ref: {type: [string, "null"], format: uuid, description: "Nút HTX của cấp quyền htx_profile"}
+        field_groups: {type: array, items: {type: string, enum: [profile, production, representative, plots]}, description: "Nhóm trường của cấp quyền htx_profile (rỗng với loại khác)"}
     ShareGrantClass:
       type: string
       enum: [intra_platform, partner]

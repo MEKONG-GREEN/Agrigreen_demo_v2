@@ -11,6 +11,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
+	"github.com/shopspring/decimal"
 
 	"github.com/MEKONG-GREEN/Agrigreen_demo_v2/internal/platform/party/app"
 	"github.com/MEKONG-GREEN/Agrigreen_demo_v2/internal/platform/party/port"
@@ -42,6 +43,8 @@ func (h Sharing) RegisterApp(rg *gin.RouterGroup) {
 	rg.GET("/partner/grants", h.partnerGrants)
 	rg.GET("/partner/cooperatives", h.partnerCooperatives)
 	rg.GET("/partner/cooperatives/:ref", h.partnerCooperative)
+	// NDC-SHARE-FIELD-SCOPE: hợp đồng đọc hồ sơ HTX theo nhóm trường cho bên nhận (không thuộc /v1/partner/* đang ngừng dùng).
+	rg.GET("/shared/htx-profiles", h.sharedHTXProfiles)
 }
 
 type grantDTO struct {
@@ -70,6 +73,9 @@ type grantDTO struct {
 	LastReviewedAt *string `json:"last_reviewed_at"`
 	LastReviewedBy *string `json:"last_reviewed_by"`
 	ReviewDueAt    *string `json:"review_due_at"`
+	// NDC-SHARE-FIELD-SCOPE: phạm vi trường của cấp quyền htx_profile (null/rỗng với loại khác).
+	FieldSubjectRef *string  `json:"field_subject_ref"`
+	FieldGroups     []string `json:"field_groups"`
 }
 
 func refStr(u *uuid.UUID) *string {
@@ -94,12 +100,16 @@ func toGrantDTO(g store.Grant) grantDTO {
 		ProposedBy: g.ProposedBy.String(), ProposedAt: g.ProposedAt.UTC().Format(time.RFC3339Nano), ApprovedBy: refStr(g.ApprovedBy),
 		ApprovedAt: timeStr(g.ApprovedAt), RevokedBy: refStr(g.RevokedBy), RevokedAt: timeStr(g.RevokedAt), RevokeReason: g.RevokeReason,
 		GrantClass: g.Class(), LegacyTerms: g.Terms == nil, LastReviewedAt: timeStr(g.LastReviewedAt), LastReviewedBy: refStr(g.LastReviewedBy),
-		ReviewDueAt: timeStr(app.ReviewDue(g))}
+		ReviewDueAt: timeStr(app.ReviewDue(g)), FieldGroups: []string{}}
 	if d.Kinds == nil {
 		d.Kinds = []string{}
 	}
 	if t := g.Terms; t != nil {
 		d.ModuleTable, d.ScopeNodeRef, d.PurposeCode, d.BasisRef = t.ModuleTable, refStr(t.ScopeNodeRef), t.PurposeCode, t.BasisRef
+		d.FieldSubjectRef = refStr(t.FieldSubjectRef)
+		if t.FieldGroups != nil {
+			d.FieldGroups = t.FieldGroups
+		}
 	}
 	return d
 }
@@ -132,6 +142,9 @@ type proposeReq struct {
 	ScopeNodeRef string   `json:"scope_node_ref"`
 	PurposeCode  string   `json:"purpose_code"`
 	BasisRef     string   `json:"basis_ref"`
+	// NDC-SHARE-FIELD-SCOPE: chỉ với loại htx_profile.
+	FieldSubjectRef string   `json:"field_subject_ref"`
+	FieldGroups     []string `json:"field_groups"`
 }
 
 func (h Sharing) propose(c *gin.Context) {
@@ -141,7 +154,7 @@ func (h Sharing) propose(c *gin.Context) {
 		return
 	}
 	in := app.ProposeShareInput{Kinds: req.Kinds, Purpose: req.Purpose, IdemKey: idempotency.KeyFromContext(c.Request.Context()),
-		GrantClass: req.GrantClass, ModuleTable: req.ModuleTable, PurposeCode: req.PurposeCode, BasisRef: req.BasisRef}
+		GrantClass: req.GrantClass, ModuleTable: req.ModuleTable, PurposeCode: req.PurposeCode, BasisRef: req.BasisRef, FieldGroups: req.FieldGroups}
 	if g, err := uuid.Parse(req.Grantee); err == nil {
 		in.Grantee = g
 	}
@@ -152,6 +165,14 @@ func (h Sharing) propose(c *gin.Context) {
 			return
 		}
 		in.ScopeNodeRef = n
+	}
+	if req.FieldSubjectRef != "" {
+		n, err := uuid.Parse(req.FieldSubjectRef)
+		if err != nil {
+			httpx.Fail(c, problem.Validation.WithField("field_subject_ref", "phải là UUID"))
+			return
+		}
+		in.FieldSubjectRef = n
 	}
 	if req.ValidFrom != "" {
 		t, err := time.Parse(time.RFC3339Nano, req.ValidFrom)
@@ -484,4 +505,157 @@ func (h Sharing) partnerCooperative(c *gin.Context) {
 		return
 	}
 	c.JSON(http.StatusOK, toPartnerCoop(e))
+}
+
+// ---------------------------------------------------------------------------
+// Hợp đồng đọc hồ sơ HTX của bên nhận (NDC-SHARE-FIELD-SCOPE, ADR-0061 phụ lục A)
+// ---------------------------------------------------------------------------
+
+type sharedIdentityDTO struct {
+	MST                *string `json:"mst"`
+	AnchorID           *string `json:"anchor_id"`
+	CommuneCode        *string `json:"commune_code"`
+	ConfirmationStatus string  `json:"confirmation_status"`
+	ConfirmationLabel  string  `json:"confirmation_label"`
+	ClaimedAt          *string `json:"claimed_at"`
+}
+
+type sharedProfileDTO struct {
+	HeadOffice       *string `json:"head_office"`
+	EstablishedOn    *string `json:"established_on"`
+	AreaHa           *string `json:"area_ha"`
+	Lat              *string `json:"lat"`
+	Lon              *string `json:"lon"`
+	MemberHouseholds int64   `json:"member_households"`
+	UpdatedAt        *string `json:"updated_at"`
+}
+
+type sharedSeasonDTO struct {
+	SeasonCode            string  `json:"season_code"`
+	SeasonYear            int     `json:"season_year"`
+	VarietyCode           string  `json:"variety_code"`
+	Seasons               int64   `json:"seasons"`
+	AreaHa                string  `json:"area_ha"`
+	FirstSowingDate       string  `json:"first_sowing_date"`
+	LastExpectedHarvestOn string  `json:"last_expected_harvest_date"`
+	ExpectedKg            *string `json:"expected_kg"`
+	ActualKg              *string `json:"actual_kg"`
+	SOPSteps              int64   `json:"sop_steps"`
+	SOPStepsDone          int64   `json:"sop_steps_done"`
+}
+
+type sharedProductionDTO struct {
+	PlotCount  int64             `json:"plot_count"`
+	PlotAreaHa string            `json:"plot_area_ha"`
+	Seasons    []sharedSeasonDTO `json:"open_seasons"`
+}
+
+type sharedPersonDTO struct {
+	Label       string `json:"label"`
+	MaskedPhone string `json:"masked_phone"`
+	Unavailable bool   `json:"unavailable"`
+}
+
+type sharedPlotDTO struct {
+	Ref         string `json:"plot_ref"`
+	CommuneCode string `json:"commune_code"`
+	Status      string `json:"status"`
+	AreaHa      string `json:"area_ha"`
+}
+
+type sharedHTXDTO struct {
+	GrantID        string               `json:"grant_id"`
+	Grantor        string               `json:"grantor_tenant_id"`
+	GrantStatus    string               `json:"grant_status"`
+	CooperativeRef string               `json:"cooperative_ref"`
+	Identity       sharedIdentityDTO    `json:"identity"`
+	FieldGroups    []string             `json:"field_groups"`
+	Profile        *sharedProfileDTO    `json:"profile"`
+	Production     *sharedProductionDTO `json:"production"`
+	Representative *sharedPersonDTO     `json:"representative"`
+	Plots          []sharedPlotDTO      `json:"plots"`
+}
+
+func decStr(d *decimal.Decimal) *string {
+	if d == nil {
+		return nil
+	}
+	s := d.String()
+	return &s
+}
+
+func dateStr(t *time.Time) *string {
+	if t == nil {
+		return nil
+	}
+	s := t.Format(time.DateOnly)
+	return &s
+}
+
+func optString(s string) *string {
+	if s == "" {
+		return nil
+	}
+	return &s
+}
+
+func toSharedHTX(it app.SharedHTXProfile) sharedHTXDTO {
+	id := it.Identity
+	d := sharedHTXDTO{GrantID: it.GrantID.String(), Grantor: it.Grantor.String(), GrantStatus: it.GrantStatus, CooperativeRef: it.CooperativeRef.String(),
+		Identity:    sharedIdentityDTO{MST: id.MST, AnchorID: refStr(id.AnchorID), CommuneCode: optString(it.CommuneCode), ClaimedAt: timeStr(id.ClaimedAt)},
+		FieldGroups: it.FieldGroups}
+	d.Identity.ConfirmationStatus, d.Identity.ConfirmationLabel = confirmation(id.Confirmed)
+	if p := it.Profile; p != nil {
+		d.Profile = &sharedProfileDTO{HeadOffice: optString(p.Address), EstablishedOn: dateStr(p.EstablishedOn), AreaHa: decStr(p.AreaHa),
+			Lat: decStr(p.Lat), Lon: decStr(p.Lon), MemberHouseholds: p.MemberHouseholds}
+		if !p.UpdatedAt.IsZero() {
+			d.Profile.UpdatedAt = timeStr(&p.UpdatedAt)
+		}
+	}
+	if p := it.Production; p != nil {
+		d.Production = &sharedProductionDTO{PlotCount: p.PlotCount, PlotAreaHa: p.PlotAreaHa.String(), Seasons: make([]sharedSeasonDTO, 0, len(p.Seasons))}
+		for _, s := range p.Seasons {
+			d.Production.Seasons = append(d.Production.Seasons, sharedSeasonDTO{SeasonCode: s.SeasonCode, SeasonYear: s.SeasonYear, VarietyCode: s.VarietyCode,
+				Seasons: s.Seasons, AreaHa: s.AreaHa.String(), FirstSowingDate: s.FirstSowingDate.Format(time.DateOnly),
+				LastExpectedHarvestOn: s.LastExpectedHarvestOn.Format(time.DateOnly), ExpectedKg: decStr(s.ExpectedKg), ActualKg: decStr(s.ActualKg),
+				SOPSteps: s.SOPSteps, SOPStepsDone: s.SOPDone})
+		}
+	}
+	if r := it.Representative; r != nil {
+		d.Representative = &sharedPersonDTO{Label: r.Label, MaskedPhone: r.MaskedPhone, Unavailable: r.Unavailable}
+	}
+	if it.Plots != nil {
+		d.Plots = make([]sharedPlotDTO, 0, len(it.Plots))
+		for _, p := range it.Plots {
+			d.Plots = append(d.Plots, sharedPlotDTO{Ref: p.Ref.String(), CommuneCode: p.CommuneCode, Status: p.Status, AreaHa: p.AreaHa.String()})
+		}
+	}
+	return d
+}
+
+func (h Sharing) sharedHTXProfiles(c *gin.Context) {
+	var after uuid.UUID
+	if s := c.Query("cursor"); s != "" {
+		u, err := uuid.Parse(s)
+		if err != nil {
+			httpx.Fail(c, problem.Validation.WithField("cursor", "không hợp lệ"))
+			return
+		}
+		after = u
+	}
+	pg, err := h.Svc.SharedHTXProfiles(c.Request.Context(), after, limitQ(c))
+	if err != nil {
+		httpx.Fail(c, err)
+		return
+	}
+	items := make([]sharedHTXDTO, 0, len(pg.Items))
+	for _, it := range pg.Items {
+		items = append(items, toSharedHTX(it))
+	}
+	var next *string
+	if pg.Next != nil {
+		s := pg.Next.String()
+		next = &s
+	}
+	c.JSON(http.StatusOK, gin.H{"items": items, "next_cursor": next})
 }

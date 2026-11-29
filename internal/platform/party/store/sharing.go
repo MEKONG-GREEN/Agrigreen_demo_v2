@@ -119,11 +119,16 @@ type Terms struct {
 	ScopeNodeRef *uuid.UUID // Nút phạm vi của đơn vị chủ (intra_platform)
 	PurposeCode  *string
 	BasisRef     *string // mã thỏa thuận chia sẻ
+	// Phạm vi trường của cấp quyền hồ sơ HTX (loại htx_profile, NDC-SHARE-FIELD-SCOPE pf 20261129165607): Nút HTX
+	// chủ thể và nhóm trường (profile, production, representative, plots). nil/rỗng = không phải cấp quyền hồ sơ HTX.
+	FieldSubjectRef *uuid.UUID
+	FieldGroups     []string
 }
 
 const grantCols = `tenant_id, grant_id, grantee_tenant_id, kinds, purpose, valid_from, valid_to, status, proposed_by, proposed_at,
   approved_by, approved_at, revoked_by, revoked_at, revoke_reason, last_event_id, last_seq, updated_at,
-  grant_class, module_table, scope_node_ref, purpose_code, basis_ref, last_reviewed_at, last_reviewed_by`
+  grant_class, module_table, scope_node_ref, purpose_code, basis_ref, last_reviewed_at, last_reviewed_by,
+  field_subject_ref, field_groups`
 
 func scanGrant(row pgx.Row) (Grant, error) {
 	var g Grant
@@ -131,7 +136,8 @@ func scanGrant(row pgx.Row) (Grant, error) {
 	var class *string
 	err := row.Scan(&g.TenantID, &g.GrantID, &g.Grantee, &g.Kinds, &g.Purpose, &g.ValidFrom, &g.ValidTo, &g.Status, &g.ProposedBy,
 		&g.ProposedAt, &g.ApprovedBy, &g.ApprovedAt, &g.RevokedBy, &g.RevokedAt, &g.RevokeReason, &g.LastEventID, &g.LastSeq, &g.UpdatedAt,
-		&class, &t.ModuleTable, &t.ScopeNodeRef, &t.PurposeCode, &t.BasisRef, &g.LastReviewedAt, &g.LastReviewedBy)
+		&class, &t.ModuleTable, &t.ScopeNodeRef, &t.PurposeCode, &t.BasisRef, &g.LastReviewedAt, &g.LastReviewedBy,
+		&t.FieldSubjectRef, &t.FieldGroups)
 	if class != nil {
 		t.Class = *class
 		g.Terms = &t
@@ -139,12 +145,20 @@ func scanGrant(row pgx.Row) (Grant, error) {
 	return g, err
 }
 
-func (g Grant) termCols() (class, table *string, node *uuid.UUID, purpose, basis *string) {
+func (g Grant) termCols() (class, table *string, node *uuid.UUID, purpose, basis *string, subject *uuid.UUID, groups []string) {
 	if g.Terms == nil {
-		return nil, nil, nil, nil, nil
+		return nil, nil, nil, nil, nil, nil, nil
 	}
 	c := g.Terms.Class
-	return &c, g.Terms.ModuleTable, g.Terms.ScopeNodeRef, g.Terms.PurposeCode, g.Terms.BasisRef
+	return &c, g.Terms.ModuleTable, g.Terms.ScopeNodeRef, g.Terms.PurposeCode, g.Terms.BasisRef, g.Terms.FieldSubjectRef, fieldGroups(g.Terms.FieldGroups)
+}
+
+// fieldGroups: rỗng → NULL (cột field_groups NULL cùng field_subject_ref).
+func fieldGroups(gs []string) []string {
+	if len(gs) == 0 {
+		return nil
+	}
+	return gs
 }
 
 // GrantByID đọc (và khóa nếu lock) một cấp quyền của tenant hiện tại.
@@ -165,16 +179,16 @@ func GrantByID(ctx context.Context, tx pgx.Tx, id uuid.UUID, lock bool) (*Grant,
 
 // PutGrant ghi bảng chiếu hiện hành. Điều khoản v2 chỉ ghi khi tạo dòng (không đổi sau đề xuất).
 func PutGrant(ctx context.Context, tx pgx.Tx, g Grant) error {
-	class, table, node, purpose, basis := g.termCols()
+	class, table, node, purpose, basis, subject, groups := g.termCols()
 	_, err := tx.Exec(ctx, `INSERT INTO pf_party.share_grant (`+grantCols+`)
-	  VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, now(), $18, $19, $20, $21, $22, $23, $24)
+	  VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, now(), $18, $19, $20, $21, $22, $23, $24, $25, $26)
 	  ON CONFLICT (tenant_id, grant_id) DO UPDATE SET status = EXCLUDED.status, approved_by = EXCLUDED.approved_by,
 	    approved_at = EXCLUDED.approved_at, revoked_by = EXCLUDED.revoked_by, revoked_at = EXCLUDED.revoked_at,
 	    revoke_reason = EXCLUDED.revoke_reason, last_event_id = EXCLUDED.last_event_id, last_seq = EXCLUDED.last_seq,
 	    last_reviewed_at = EXCLUDED.last_reviewed_at, last_reviewed_by = EXCLUDED.last_reviewed_by, updated_at = now()`,
 		g.TenantID, g.GrantID, g.Grantee, g.Kinds, g.Purpose, g.ValidFrom.UTC(), g.ValidTo.UTC(), g.Status, g.ProposedBy, g.ProposedAt.UTC(),
 		g.ApprovedBy, g.ApprovedAt, g.RevokedBy, g.RevokedAt, g.RevokeReason, g.LastEventID, g.LastSeq,
-		class, table, node, purpose, basis, g.LastReviewedAt, g.LastReviewedBy)
+		class, table, node, purpose, basis, g.LastReviewedAt, g.LastReviewedBy, subject, groups)
 	return err
 }
 
@@ -183,10 +197,10 @@ func PutGrant(ctx context.Context, tx pgx.Tx, g Grant) error {
 func InsertGrantTerms(ctx context.Context, tx pgx.Tx, tenantID, grantID, actor uuid.UUID, t Terms, at time.Time, idem string) error {
 	_, err := tx.Exec(ctx, `INSERT INTO pf_party.share_grant_terms
 	    (id, tenant_id, stream_key, grant_id, grant_class, module_table, scope_node_ref, purpose_code, basis_ref, event_time, actor_ref,
-	     idem_key, rule_version)
-	  VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)`,
+	     idem_key, rule_version, field_subject_ref, field_groups)
+	  VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)`,
 		ids.New(), tenantID, "terms:"+grantID.String(), grantID, t.Class, t.ModuleTable, t.ScopeNodeRef, t.PurposeCode, t.BasisRef, at.UTC(),
-		actor, idem, ShareRuleVersion)
+		actor, idem, ShareRuleVersion, t.FieldSubjectRef, fieldGroups(t.FieldGroups))
 	return err
 }
 
@@ -331,6 +345,28 @@ func ActiveInbound(ctx context.Context, tx pgx.Tx, kind string, grantor uuid.UUI
 	   WHERE status = 'active' AND valid_from <= $1::timestamptz AND valid_to > $1::timestamptz
 	     AND ($2::text = '' OR $2::text = ANY (kinds)) AND ($3::uuid = '00000000-0000-0000-0000-000000000000'::uuid OR grantor_tenant_id = $3::uuid)
 	   ORDER BY grantor_tenant_id, grant_id`, at.UTC(), kind, grantor)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []Inbound{}
+	for rows.Next() {
+		var in Inbound
+		if err := rows.Scan(&in.TenantID, &in.GrantID, &in.Grantor, &in.Kinds, &in.ValidFrom, &in.ValidTo, &in.Status, &in.UpdatedAt); err != nil {
+			return nil, err
+		}
+		out = append(out, in)
+	}
+	return out, rows.Err()
+}
+
+// InboundByKind phân trang theo grant_id MỌI dòng chiếu bên nhận (active và revoked) có loại kind của tenant hiện
+// tại (bên nhận) — hợp đồng hồ sơ HTX trả nhóm 0 cả sau thu hồi (NDC-SHARE-FIELD-SCOPE).
+func InboundByKind(ctx context.Context, tx pgx.Tx, kind string, after uuid.UUID, limit int) ([]Inbound, error) {
+	rows, err := tx.Query(ctx, `SELECT tenant_id, grant_id, grantor_tenant_id, kinds, valid_from, valid_to, status, updated_at
+	    FROM pf_party.share_grant_inbound
+	   WHERE $1::text = ANY (kinds) AND grant_id > $2::uuid
+	   ORDER BY grant_id LIMIT $3::int`, kind, after, limit)
 	if err != nil {
 		return nil, err
 	}

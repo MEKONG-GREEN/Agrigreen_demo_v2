@@ -6879,6 +6879,37 @@ paths:
         "404": {$ref: "#/components/responses/Problem"}
         "422": {$ref: "#/components/responses/Problem"}
         "503": {$ref: "#/components/responses/Problem"}
+  /v1/shared/htx-profiles:
+    get:
+      summary: Hồ sơ HTX theo nhóm trường cho bên nhận cấp quyền htx_profile (ADR-0061 phụ lục A)
+      description: |
+        Tài khoản dịch vụ của bên nhận (vai `mkg_sync`). Mỗi phần tử là một cấp quyền `htx_profile` mà tenant người gọi
+        đã được duyệt (con trỏ theo `grant_id`). Nhóm 0 (`identity`: MST, mã neo, xã, trạng thái xác nhận, `claimed_at`)
+        luôn có, kể cả khi cấp quyền đã thu hồi hoặc hết hạn. Nhóm 1 `profile`, nhóm 2 `production` (chỉ tổng hợp theo HTX,
+        không hộ, không thửa), nhóm 3 `representative` (kho định danh, nhãn đã che) và `plots` chỉ có khi `grant_status =
+        active` và nhóm có trong `field_groups`; còn lại là `null`. Mỗi cấp quyền đọc được ghi một dòng sổ đọc ở tenant
+        bên cấp trước khi trả dữ liệu (không ghi được → 503).
+      operationId: listSharedHTXProfiles
+      tags: [party]
+      parameters:
+        - {name: cursor, in: query, schema: {type: string, format: uuid}}
+        - {name: limit, in: query, schema: {type: integer, minimum: 1, maximum: 200, default: 50}}
+      responses:
+        "200":
+          description: Một trang hồ sơ HTX
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, next_cursor]
+                properties:
+                  items: {type: array, items: {$ref: "#/components/schemas/SharedHTXProfile"}}
+                  next_cursor: {type: [string, "null"], format: uuid}
+        "403": {$ref: "#/components/responses/Problem"}
+        "422": {$ref: "#/components/responses/Problem"}
+        "503": {$ref: "#/components/responses/Problem"}
+
+  # FN-XA-03.04 — Máy móc HTX (khai báo số lượng theo loại máy). Cấp Tỉnh/Quốc gia ghi → 403 mechanization.read_only.
   /v1/extdata/sources:
     get:
       summary: "pf/extdata (ADR-0007): nguồn dữ liệu ngoài đã bật — thời tiết, độ mặn, tile. Không trả URL (có thể chứa khóa API)"
@@ -6986,7 +7017,6 @@ paths:
               schema: {$ref: "#/components/schemas/KNLogPage"}
         "404": {$ref: "#/components/responses/Problem"}
 
-  # FN-XA-03.04 — Máy móc HTX (khai báo số lượng theo loại máy). Cấp Tỉnh/Quốc gia ghi → 403 mechanization.read_only.
   /v1/kn/machine-counts:
     get:
       tags: [mechanization]
@@ -22414,6 +22444,84 @@ components:
         note: {type: [string, "null"]}
         updated_at: {type: string, format: date-time}
         updated_by: {type: string, format: uuid}
+    SharedHTXProfile:
+      type: object
+      required: [grant_id, grantor_tenant_id, grant_status, cooperative_ref, identity, field_groups, profile, production, representative, plots]
+      properties:
+        grant_id: {type: string, format: uuid}
+        grantor_tenant_id: {type: string, format: uuid}
+        grant_status: {type: string, enum: [active, revoked, expired], description: "Chỉ active mới có nhóm 1–3"}
+        cooperative_ref: {type: string, format: uuid}
+        identity:
+          type: object
+          description: Nhóm 0 — luôn có
+          required: [mst, anchor_id, commune_code, confirmation_status, confirmation_label, claimed_at]
+          properties:
+            mst: {type: [string, "null"], description: "MST chuẩn hóa của neo; null = neo dùng mã tạm hoặc chưa có neo"}
+            anchor_id: {type: [string, "null"], format: uuid}
+            commune_code: {type: [string, "null"]}
+            confirmation_status: {type: string, enum: [confirmed, unconfirmed]}
+            confirmation_label: {type: string}
+            claimed_at: {type: [string, "null"], format: date-time}
+        field_groups:
+          type: array
+          description: Nhóm trường có hiệu lực ở lần đọc này (rỗng khi cấp quyền không còn hiệu lực)
+          items: {type: string, enum: [profile, production, representative, plots]}
+        profile:
+          type: [object, "null"]
+          description: Nhóm 1 — do HTX khai
+          required: [head_office, established_on, area_ha, lat, lon, member_households, updated_at]
+          properties:
+            head_office: {type: [string, "null"]}
+            established_on: {type: [string, "null"], format: date}
+            area_ha: {type: [string, "null"]}
+            lat: {type: [string, "null"]}
+            lon: {type: [string, "null"]}
+            member_households: {type: integer}
+            updated_at: {type: [string, "null"], format: date-time}
+        production:
+          type: [object, "null"]
+          description: Nhóm 2 — tổng hợp theo HTX, không hộ, không thửa
+          required: [plot_count, plot_area_ha, open_seasons]
+          properties:
+            plot_count: {type: integer}
+            plot_area_ha: {type: string}
+            open_seasons:
+              type: array
+              items:
+                type: object
+                required: [season_code, season_year, variety_code, seasons, area_ha, first_sowing_date, last_expected_harvest_date, expected_kg, actual_kg, sop_steps, sop_steps_done]
+                properties:
+                  season_code: {type: string}
+                  season_year: {type: integer}
+                  variety_code: {type: string}
+                  seasons: {type: integer}
+                  area_ha: {type: string}
+                  first_sowing_date: {type: string, format: date}
+                  last_expected_harvest_date: {type: string, format: date}
+                  expected_kg: {type: [string, "null"]}
+                  actual_kg: {type: [string, "null"]}
+                  sop_steps: {type: integer}
+                  sop_steps_done: {type: integer}
+        representative:
+          type: [object, "null"]
+          description: Nhóm 3 — người đại diện từ kho định danh (nhãn, SĐT đã che)
+          required: [label, masked_phone, unavailable]
+          properties:
+            label: {type: string}
+            masked_phone: {type: string}
+            unavailable: {type: boolean}
+        plots:
+          type: [array, "null"]
+          description: Nhóm 3 — danh sách thửa, không hình học, không hộ
+          items:
+            type: object
+            required: [plot_ref, commune_code, status, area_ha]
+            properties:
+              plot_ref: {type: string, format: uuid}
+              commune_code: {type: string}
+              status: {type: string}
+              area_ha: {type: string}
     KNCoopMachines:
       type: object
       required: [cooperative_ref, name, commune_code, lines, total]

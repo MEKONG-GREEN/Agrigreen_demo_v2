@@ -45,6 +45,7 @@ import (
 	"github.com/MEKONG-GREEN/Agrigreen_demo_v2/internal/shared/shareread"
 	"github.com/MEKONG-GREEN/Agrigreen_demo_v2/internal/shared/telemetry"
 	"github.com/MEKONG-GREEN/Agrigreen_demo_v2/internal/shared/tenant"
+	"github.com/MEKONG-GREEN/Agrigreen_demo_v2/internal/vault/identity/client"
 )
 
 // Mã lỗi của cấp quyền chia sẻ (docs/errors.md, mục pf/party).
@@ -85,6 +86,10 @@ type Sharing struct {
 	Approvals port.FourEyes
 	// Profiles (W3.3): vị trí hồ sơ HTX (pf/cooperative) cho danh bạ HTX của bên nhận. Nil → toạ độ null.
 	Profiles port.CoopProfiles
+	// HTX (NDC-SHARE-FIELD-SCOPE): dữ liệu pf_coop của một HTX cho hợp đồng đọc hồ sơ HTX. Nil → 503.
+	HTX port.SharedHTX
+	// Vault: kho định danh — người đại diện HTX (nhóm 3). Nil → người đại diện "không đọc được".
+	Vault client.Client
 }
 
 var (
@@ -108,6 +113,9 @@ type ProposeShareInput struct {
 	ScopeNodeRef uuid.UUID // Nút của đơn vị chủ, bắt buộc với intra_platform
 	PurposeCode  string    // bắt buộc với intra_platform
 	BasisRef     string    // mã thỏa thuận, bắt buộc với intra_platform
+	// Phạm vi trường (NDC-SHARE-FIELD-SCOPE): chỉ với loại htx_profile — Nút HTX chủ thể và nhóm trường.
+	FieldSubjectRef uuid.UUID
+	FieldGroups     []string
 }
 
 func optStr(s string) *string {
@@ -142,10 +150,31 @@ func shareTerms(in ProposeShareInput) (store.Terms, []string, error) {
 		if !ok {
 			return t, nil, problem.Validation.WithField("kinds", "danh sách loại dữ liệu hợp lệ: "+strings.Join(port.ShareKinds, ", "))
 		}
+		if !slices.Contains(kinds, port.KindHTXProfile) {
+			return t, kinds, noFieldScope(in)
+		}
+		groups, ok := normFieldGroups(in.FieldGroups)
+		switch {
+		case len(kinds) != 1:
+			return t, nil, problem.Validation.WithField("kinds", "htx_profile là cấp quyền riêng — không kèm loại khác")
+		case in.FieldSubjectRef == uuid.Nil:
+			return t, nil, problem.Validation.WithField("field_subject_ref", "bắt buộc với htx_profile — Nút HTX chủ thể")
+		case !ok:
+			return t, nil, problem.Validation.WithField("field_groups", "≥ 1 nhóm trong: "+strings.Join(port.FieldGroups, ", "))
+		case purpose == "":
+			return t, nil, problem.Validation.WithField("purpose_code", "bắt buộc với htx_profile, vd khuyen-nong")
+		case basis == "":
+			return t, nil, problem.Validation.WithField("basis_ref", "bắt buộc với htx_profile — mã thỏa thuận chia sẻ của HTX")
+		}
+		subject := in.FieldSubjectRef
+		t.FieldSubjectRef, t.FieldGroups = &subject, groups
 		return t, kinds, nil
 	case store.ClassIntraPlatform:
 		if len(in.Kinds) > 0 {
 			return t, nil, problem.Validation.WithField("kinds", "cấp phép intra_platform không dùng kinds — phạm vi là module_table × Nút")
+		}
+		if err := noFieldScope(in); err != nil {
+			return t, nil, err
 		}
 		mt := strings.TrimSpace(in.ModuleTable)
 		m := reModuleTable.FindStringSubmatch(mt)
@@ -167,6 +196,30 @@ func shareTerms(in ProposeShareInput) (store.Terms, []string, error) {
 	default:
 		return t, nil, problem.Validation.WithField("grant_class", "intra_platform | partner")
 	}
+}
+
+// noFieldScope: phạm vi trường chỉ đi với loại htx_profile.
+func noFieldScope(in ProposeShareInput) error {
+	if in.FieldSubjectRef != uuid.Nil || len(in.FieldGroups) > 0 {
+		return problem.Validation.WithField("field_groups", "chỉ dùng với loại htx_profile")
+	}
+	return nil
+}
+
+// normFieldGroups kiểm và sắp nhóm trường theo thứ tự port.FieldGroups (bỏ trùng).
+func normFieldGroups(in []string) ([]string, bool) {
+	out := make([]string, 0, len(in))
+	for _, g := range port.FieldGroups {
+		if slices.ContainsFunc(in, func(x string) bool { return strings.TrimSpace(x) == g }) {
+			out = append(out, g)
+		}
+	}
+	for _, x := range in {
+		if !slices.Contains(port.FieldGroups, strings.TrimSpace(x)) {
+			return nil, false
+		}
+	}
+	return out, len(out) > 0
 }
 
 func normKinds(in []string) ([]string, bool) {
@@ -249,6 +302,15 @@ func (s *Sharing) Propose(ctx context.Context, in ProposeShareInput) (store.Gran
 			}
 			if n == nil || !n.Active {
 				return problem.Validation.WithField("scope_node_ref", "không phải Nút đang hoạt động của đơn vị chủ (tenant bên cấp)")
+			}
+		}
+		if terms.FieldSubjectRef != nil {
+			n, err := store.OrgByRef(ctx, tx, *terms.FieldSubjectRef, false)
+			if err != nil {
+				return err
+			}
+			if n == nil || !n.Active || n.Kind != port.OrgCooperative {
+				return problem.Validation.WithField("field_subject_ref", "không phải HTX đang hoạt động của đơn vị chủ (tenant bên cấp)")
 			}
 		}
 		if err := ledger.Classify(store.InsertGrantEvent(ctx, tx, &e)); err != nil {
