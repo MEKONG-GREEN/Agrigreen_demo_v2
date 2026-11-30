@@ -12,6 +12,8 @@
 //	AG_OIDC_ISSUER       issuer của realm Keycloak
 //	AG_OIDC_AUDIENCE     audience bắt buộc trong token
 //	AG_OIDC_JWKS_URL     (tùy chọn) lấy khóa ký từ URL này thay vì discovery — khi issuer công khai khác địa chỉ nội bộ
+//	AG_OIDC_HTX_ISSUER   (tùy chọn) issuer realm htx của hệ HTX (#323): Application API nhận token realm này chỉ cho nhóm
+//	                     API HTX, vai lọc còn vai HTX; Admin API không nhận. AG_OIDC_HTX_JWKS_URL như AG_OIDC_JWKS_URL
 //	AG_MFA_FACTORS, AG_MFA_STRONG_FACTORS, AG_MFA_STRONG_ROLES  chính sách yếu tố thứ hai (authz.MFAPolicy)
 //	AG_MFA_DISABLED      (CHỈ máy demo) 1 = Admin API không kiểm amr. Cần AG_DEPLOY_ENV=demo và AG_ENV khác production,
 //	                     nếu không tiến trình từ chối khởi động (authz.DemoMFABypassAllowed)
@@ -139,6 +141,10 @@ func run(log *slog.Logger) error {
 	if err != nil {
 		return err
 	}
+	htxVerifier, err := htxVerifierFromEnv(ctx, audience, mfaPolicy)
+	if err != nil {
+		return err
+	}
 	origins, err := httpx.CORSOriginsFromEnv()
 	if err != nil {
 		return err
@@ -147,7 +153,7 @@ func run(log *slog.Logger) error {
 	if err != nil {
 		return err
 	}
-	d := Deps{Log: log, Verifier: verifier, Ops: ops, Modules: built.List(), Pools: pools, CORSOrigins: origins,
+	d := Deps{Log: log, Verifier: verifier, HTXVerifier: htxVerifier, Ops: ops, Modules: built.List(), Pools: pools, CORSOrigins: origins,
 		PartnerLegacy: partnerLegacy, BuildSHA: os.Getenv("AG_BUILD_SHA")}
 	servers := []*http.Server{
 		{Addr: env("AG_HTTP_ADDR", ":8080"), Handler: NewRouter(d)},

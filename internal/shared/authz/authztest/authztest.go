@@ -47,6 +47,11 @@ func (f *FakeIssuer) Verifier() *authz.Verifier {
 	return authz.NewVerifierWithKeys(Issuer, Audience, &oidc.StaticKeySet{PublicKeys: []crypto.PublicKey{f.key.Public()}})
 }
 
+// VerifierFor tin khóa của issuer giả với issuer khác (realm phụ, vd realm htx — #323).
+func (f *FakeIssuer) VerifierFor(issuer string) *authz.Verifier {
+	return authz.NewVerifierWithKeys(issuer, Audience, &oidc.StaticKeySet{PublicKeys: []crypto.PublicKey{f.key.Public()}})
+}
+
 // Token mô tả token cần phát.
 type Token struct {
 	Subject  uuid.UUID

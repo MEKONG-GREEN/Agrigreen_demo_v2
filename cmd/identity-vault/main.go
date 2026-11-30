@@ -19,6 +19,7 @@
 //	AG_VAULT_QUOTA_PER_HOUR, AG_VAULT_QUOTA_BURST  hạn mức Lookup/Resolve theo người yêu cầu (mặc định 600/giờ,
 //	                     dồn 200; 0 = tắt). Trong bộ nhớ: đúng cho MỘT bản sao kho
 //	AG_OIDC_JWKS_URL     (tùy chọn) lấy khóa ký từ URL này thay vì discovery (xem cmd/api-platform/oidc.go)
+//	AG_OIDC_HTX_ISSUER, AG_OIDC_HTX_JWKS_URL  (tùy chọn) nhận thêm token realm htx của hệ HTX, vai lọc còn vai HTX (#323)
 //	AG_VAULT_KMS         nhà cung cấp KMS: local (mặc định, KEK phần mềm). Nhà cung cấp KMS/HSM trong lãnh thổ
 //	                     CHƯA được chốt — khi chốt thêm hiện thực ở internal/vault/identity/kms (FromEnv)
 //	AG_VAULT_KEK         KEK dev: base64 chuẩn của 32 byte (KMS phần mềm; production thay bằng KMS trong lãnh thổ)
@@ -131,13 +132,20 @@ func run(log *slog.Logger) error {
 		return err
 	}
 	verifier.WithMFAPolicy(mfaPolicy)
+	htxVerifier, err := htxVerifierFromEnv(ctx, audience)
+	if err != nil {
+		return err
+	}
+	if htxVerifier != nil {
+		htxVerifier.WithMFAPolicy(mfaPolicy)
+	}
 
 	addr := os.Getenv("AG_HTTP_ADDR")
 	if addr == "" {
 		addr = ":8090"
 	}
 	srv := &http.Server{
-		Addr: addr, Handler: NewRouter(Deps{Log: log, Verifier: verifier, Module: mod, DB: pool, KMSLocal: localKMS, KMSProvider: kmsProvider}),
+		Addr: addr, Handler: NewRouter(Deps{Log: log, Verifier: verifier, HTXVerifier: htxVerifier, Module: mod, DB: pool, KMSLocal: localKMS, KMSProvider: kmsProvider}),
 		TLSConfig:         tlsCfg,
 		ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second, WriteTimeout: 15 * time.Second,
 	}
