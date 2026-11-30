@@ -33,4 +33,4 @@ roles:
   - mkg_anchor_sync # tài khoản dịch vụ agrigreen-mkg-anchor: lập HTX tạm, tra MST ở /v1/connector/htx-anchors của lõi (#329)
 deployment_units: [api-internal, worker-internal, ingest, edge-agent, rebuilddrill]
 frontends: [apps/web-internal, apps/mkg-field-app]
-clients: [agrigreen-web-internal, agrigreen-mkg-field-app, agrigreen-mkg-sync, agrigreen-mkg-anchor]
+clients: [agrigreen-web-internal, agrigreen-mkg-field-app, agrigreen-mkg-sync, agrigreen-mkg-anchor, agrigreen-api-internal]

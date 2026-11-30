@@ -454,7 +454,7 @@ apps:
       AG_MKG_DB_DIRECT_URL: "direct:mkg"   # leader job hub_capacity_daily (khóa mức phiên)
       AG_DB_VIA_PGBOUNCER: "1"
       AG_OIDC_ISSUER: "{{ .Values.common.oidc.issuer }}"
-      AG_OIDC_AUDIENCE: "{{ .Values.common.oidc.audience }}"
+      AG_OIDC_AUDIENCE: agrigreen-api-internal   # audience riêng của hệ MKG (#333, D-41); lõi dùng common.oidc.audience
       AG_OIDC_JWKS_URL: "{{ .Values.common.oidc.jwksUrl }}"
       AG_CORS_ORIGINS: "https://mkg.{{ .Values.global.domain }}"
       # ADR-0020: MKG đọc nền tảng CHỈ qua Application API công khai (/v1/partner/*), đi qua Biên/DMZ.
