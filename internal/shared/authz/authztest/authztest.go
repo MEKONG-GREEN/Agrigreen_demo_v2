@@ -52,6 +52,11 @@ func (f *FakeIssuer) VerifierFor(issuer string) *authz.Verifier {
 	return authz.NewVerifierWithKeys(issuer, Audience, &oidc.StaticKeySet{PublicKeys: []crypto.PublicKey{f.key.Public()}})
 }
 
+// VerifierForAudience tin khóa của issuer giả với audience khác (audience riêng của api-internal — #333).
+func (f *FakeIssuer) VerifierForAudience(audience string) *authz.Verifier {
+	return authz.NewVerifierWithKeys(Issuer, audience, &oidc.StaticKeySet{PublicKeys: []crypto.PublicKey{f.key.Public()}})
+}
+
 // Token mô tả token cần phát.
 type Token struct {
 	Subject  uuid.UUID

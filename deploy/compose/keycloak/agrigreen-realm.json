@@ -376,6 +376,38 @@
           "config": { "access.token.claim": "true", "id.token.claim": "true" }
         }
       ]
+    },
+    {
+      "name": "agrigreen-mkg-claims",
+      "description": "Hệ MKG (#333, D-41): như agrigreen-claims nhưng aud agrigreen-api-internal thay agrigreen-api — token MKG chỉ vào api-internal",
+      "protocol": "openid-connect",
+      "attributes": { "include.in.token.scope": "false" },
+      "protocolMappers": [
+        {
+          "name": "tenant_id",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-usermodel-attribute-mapper",
+          "config": { "user.attribute": "tenant_id", "claim.name": "tenant_id", "jsonType.label": "String", "access.token.claim": "true", "id.token.claim": "false", "userinfo.token.claim": "false" }
+        },
+        {
+          "name": "org_ref",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-usermodel-attribute-mapper",
+          "config": { "user.attribute": "org_ref", "claim.name": "org_ref", "jsonType.label": "String", "access.token.claim": "true", "id.token.claim": "false", "userinfo.token.claim": "false" }
+        },
+        {
+          "name": "audience agrigreen-api-internal",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "config": { "included.client.audience": "agrigreen-api-internal", "access.token.claim": "true", "id.token.claim": "false" }
+        },
+        {
+          "name": "amr",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-amr-mapper",
+          "config": { "access.token.claim": "true", "id.token.claim": "true" }
+        }
+      ]
     }
   ],
   "clients": [
@@ -407,6 +439,15 @@
     {
       "clientId": "agrigreen-api",
       "name": "AgriGreen Application API + Admin API (audience)",
+      "enabled": true,
+      "bearerOnly": true,
+      "publicClient": false,
+      "standardFlowEnabled": false
+    },
+    {
+      "clientId": "agrigreen-api-internal",
+      "name": "API nội bộ MKG api-internal (audience riêng, #333)",
+      "description": "Chỉ là audience: token của agrigreen-web-internal, agrigreen-mkg-field-app (scope agrigreen-mkg-claims) mang aud này; api-platform không nhận.",
       "enabled": true,
       "bearerOnly": true,
       "publicClient": false,
@@ -453,7 +494,7 @@
       "redirectUris": ["http://localhost:3001/*", "http://127.0.0.1:3001/*"],
       "webOrigins": ["http://localhost:3001", "http://127.0.0.1:3001"],
       "attributes": { "pkce.code.challenge.method": "S256", "post.logout.redirect.uris": "http://localhost:3001/*##http://127.0.0.1:3001/*", "client.session.idle.timeout": "3600" },
-      "defaultClientScopes": ["basic", "roles", "web-origins", "profile", "agrigreen-claims"]
+      "defaultClientScopes": ["basic", "roles", "web-origins", "profile", "agrigreen-mkg-claims"]
     },
     {
       "clientId": "agrigreen-field-app",
@@ -488,7 +529,7 @@
       "directAccessGrantsEnabled": false,
       "redirectUris": ["vn.agrigreen.mkgfield:/oauth2redirect"],
       "attributes": { "pkce.code.challenge.method": "S256", "client.session.idle.timeout": "3600" },
-      "defaultClientScopes": ["basic", "roles", "web-origins", "profile", "agrigreen-claims"],
+      "defaultClientScopes": ["basic", "roles", "web-origins", "profile", "agrigreen-mkg-claims"],
       "optionalClientScopes": ["offline_access"]
     },
     {

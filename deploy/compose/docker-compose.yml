@@ -373,6 +373,9 @@ services:
       keycloak: { condition: service_healthy }
     environment:
       <<: [*otel-env, *oidc-env]
+      # Audience riêng của API nội bộ MKG (#333, D-41): chỉ token client MKG (scope agrigreen-mkg-claims) vào được;
+      # token aud agrigreen-api của lõi bị 401, và api-platform từ chối token MKG.
+      AG_OIDC_AUDIENCE: agrigreen-api-internal
       AG_HTTP_ADDR: ":8081"
       AG_ADMIN_HTTP_ADDR: ":8083"
       AG_MKG_DB_URL: postgres://pgbouncer:6432/?sslmode=disable

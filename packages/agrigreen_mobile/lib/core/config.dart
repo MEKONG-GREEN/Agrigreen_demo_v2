@@ -33,6 +33,7 @@ class AppConfig {
   const AppConfig({
     required this.apiBaseUrl,
     required this.oidcIssuer,
+    this.oidcAudience,
     this.oidcClientId = 'agrigreen-field-app',
     this.oidcRedirectUrl = 'vn.agrigreen.field:/oauth2redirect',
     this.oidcScopes = const ['openid', 'profile', 'offline_access'],
@@ -74,6 +75,10 @@ class AppConfig {
 
   final String apiBaseUrl;
   final String oidcIssuer;
+
+  /// Audience access token phải mang (claim `aud`), kiểm sau đăng nhập/làm mới.
+  /// App hiện trường MKG đặt `agrigreen-api-internal` (#333); null = không kiểm.
+  final String? oidcAudience;
   final String oidcClientId;
   final String oidcRedirectUrl;
   final List<String> oidcScopes;

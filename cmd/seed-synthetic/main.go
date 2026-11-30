@@ -50,7 +50,8 @@
 //	-mkg-admin-url     AG_SEED_MKG_ADMIN_URL     api-internal quản trị (MFA), mặc định http://localhost:8083
 //	-mkg-ingest-url    AG_SEED_MKG_INGEST_URL    cmd/ingest mTLS, mặc định https://localhost:8443
 //	-mkg-token         AG_SEED_MKG_TOKEN         token tenant MKG: field_supervisor, field_collector,
-//	                                             scale_supervisor, reconciliation_officer, có MFA
+//	                                             scale_supervisor, reconciliation_officer, có MFA; aud
+//	                                             agrigreen-api-internal (client MKG — #333)
 //	-mkg-approver-token AG_SEED_MKG_APPROVER_TOKEN token NGƯỜI KHÁC: field_supervisor + device_approver (R-56)
 //	-mkg-client-cert / -mkg-client-key  AG_SEED_MKG_CLIENT_CERT / _KEY  PEM chứng thư client mTLS
 //	                                             (scripts/gen-dev-certs) có CN/SAN = hai mã thiết bị
