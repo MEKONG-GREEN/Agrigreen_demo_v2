@@ -52,6 +52,7 @@
 | 0056 | [Hộ chăn nuôi CNTS v4.0 — danh sách hộ là sổ của KN, họ tên/SĐT ở kho định danh, ổ dịch nhiều hộ qua bảng con chỉ ghi thêm](0056-ho-chan-nuoi-cnts-v4.md) | Chấp nhận — gói CNTS-V4-HOUSEHOLD-ADR (#248); hiện thực #251, #252, dùng ở #236 |
 | 0057 | [Tự đặt lại mật khẩu qua email (mã một lần chỉ lưu băm, 30 phút, 5 lần/giờ/tài khoản, gửi qua outbox, thu hồi phiên), bỏ PIN Mobile](0057-tu-dat-lai-mat-khau-qua-email.md) | Chấp nhận — gói #255 AUTH-V2-RESET-NOPIN (BRD 2.0 FN-CH-00.01, FN-05) |
 | 0060 | [App Khuyến nông là hệ vật lý riêng (APP_KN_v1.0: DB, Keycloak realm `kn`, Access, deploy riêng); nền tảng chuyển dữ liệu KN rồi gỡ phần KN, dữ liệu cũ chỉ đọc; giữ Q-KNS-01 và bốn feed cho pha kết nối](0060-kn-he-vat-ly-rieng-app-kn.md) | Chấp nhận — PO duyệt PA1 16/11/2026; gói #311 PA1-ADR-0058-KN-PHYSICAL (số 0058, 0059 đã có nhánh dùng); thay thế một phần ADR-0055 |
+| 0061 | [Nền dùng chung cho App KN, App HTX và các bên khác — neo HTX theo MST (ADR-0052), chia sẻ qua `share_grant` có phạm vi trường, GIS chung `pf/geo`, bên ngoài qua Public API + metering; mỗi dữ liệu một chủ ghi](0061-nen-dung-chung.md) | Đã duyệt 29/11/2026 (PA-A) — gói #315 NDC-ADR-0061; bổ sung ADR-0060 (lớp liên thông) |
 
 ADR 0006, 0007, 0009, 0010, 0011 được chủ sản phẩm chấp nhận ngày 30/09/2026 trong phiên làm việc. Bảng đối chiếu cam kết → mã → kiểm thử ở [trien-khai-g1.md](trien-khai-g1.md).
 
