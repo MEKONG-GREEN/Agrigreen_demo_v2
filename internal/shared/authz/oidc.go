@@ -17,7 +17,13 @@ import (
 type Verifier struct {
 	v   *oidc.IDTokenVerifier
 	mfa MFAPolicy
+	// keep khác nil: chỉ giữ các vai này trong Principal, vai khác của token bị bỏ (WithRoleAllowlist).
+	keep []string
 }
+
+// HTXRealmRoles là vai realm Keycloak `htx` của hệ HTX (ADR-0061 bổ sung 30/11, #323): người dùng App HTX và tài
+// khoản dịch vụ của hệ HTX. Token realm `htx` chỉ mang được các vai này (WithRoleAllowlist).
+var HTXRealmRoles = []string{"coop_manager", "farmer", "htx_anchor_sync", "htx_plot_import"}
 
 // NewVerifier dùng discovery của issuer (Keycloak realm).
 func NewVerifier(ctx context.Context, issuer, audience string) (*Verifier, error) {
@@ -166,6 +172,13 @@ func (v *Verifier) WithMFAPolicy(p MFAPolicy) *Verifier {
 	return v
 }
 
+// WithRoleAllowlist giới hạn vai lấy từ token vào danh sách roles — cho realm phụ (vd realm htx): vai khác do quản
+// trị realm đó gán (kể cả trùng tên vai quản trị lõi) không có hiệu lực ở backend.
+func (v *Verifier) WithRoleAllowlist(roles []string) *Verifier {
+	v.keep = slices.Clone(roles)
+	return v
+}
+
 // satisfied cho biết amr có yếu tố thứ hai hợp lệ với tập vai roles.
 func (p MFAPolicy) satisfied(amr, roles []string) bool {
 	if p.Disabled {
@@ -205,6 +218,9 @@ func (v *Verifier) Verify(ctx context.Context, raw string) (Principal, error) {
 		return Principal{}, errors.New("authz: token thiếu claim tenant_id")
 	}
 	roles := append(slices.Clone(c.Roles), c.RealmAccess.Roles...)
+	if v.keep != nil {
+		roles = slices.DeleteFunc(roles, func(r string) bool { return !slices.Contains(v.keep, r) })
+	}
 	p := Principal{ActorRef: actor, TenantID: tid, Roles: roles, MFA: v.mfa.satisfied(c.AMR, roles)}
 	if c.OrgRef != "" {
 		org, err := uuid.Parse(c.OrgRef)

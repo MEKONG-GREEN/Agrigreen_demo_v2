@@ -1,0 +1,274 @@
+{
+  "realm": "htx",
+  "enabled": true,
+  "displayName": "App Hợp tác xã (realm người dùng HTX, Local/Dev)",
+  "registrationAllowed": false,
+  "resetPasswordAllowed": true,
+  "resetCredentialsFlow": "htx password recovery",
+  "smtpServer": {
+    "host": "${AG_SMTP_HOST:}", "port": "${AG_SMTP_PORT:587}", "from": "${AG_SMTP_FROM:}",
+    "user": "${AG_SMTP_USERNAME:}", "password": "${AG_SMTP_PASSWORD:}",
+    "auth": "${AG_KC_SMTP_AUTH:true}", "starttls": "${AG_KC_SMTP_STARTTLS:true}", "ssl": "${AG_KC_SMTP_SSL:false}"
+  },
+  "loginWithEmailAllowed": true,
+  "loginTheme": "agrigreen",
+  "eventsEnabled": true,
+  "eventsExpiration": 31536000,
+  "enabledEventTypes": ["LOGIN", "LOGIN_ERROR", "LOGOUT", "CODE_TO_TOKEN_ERROR"],
+  "duplicateEmailsAllowed": false,
+  "editUsernameAllowed": false,
+  "bruteForceProtected": true,
+  "bruteForceStrategy": "MULTIPLE",
+  "failureFactor": 5,
+  "maxDeltaTimeSeconds": 86400,
+  "waitIncrementSeconds": 900,
+  "maxFailureWaitSeconds": 900,
+  "minimumQuickLoginWaitSeconds": 60,
+  "quickLoginCheckMilliSeconds": 1000,
+  "permanentLockout": false,
+  "maxTemporaryLockouts": 0,
+  "accessTokenLifespan": 300,
+  "ssoSessionIdleTimeout": 14400,
+  "ssoSessionMaxLifespan": 86400,
+  "offlineSessionIdleTimeout": 259200,
+  "offlineSessionMaxLifespanEnabled": true,
+  "offlineSessionMaxLifespan": 259200,
+  "passwordPolicy": "length(12) and notUsername and passwordHistory(5)",
+  "otpPolicyType": "totp",
+  "otpPolicyAlgorithm": "HmacSHA1",
+  "otpPolicyDigits": 6,
+  "otpPolicyPeriod": 30,
+  "browserFlow": "htx browser",
+  "internationalizationEnabled": true,
+  "supportedLocales": ["vi", "en"],
+  "defaultLocale": "vi",
+  "localizationTexts": {
+    "vi": {
+      "accountPermanentlyDisabledMessage": "Tài khoản đã bị khóa, vui lòng liên hệ Admin để mở khóa.",
+      "accountTemporarilyDisabledMessage": "Sai thông tin đăng nhập 5 lần — tài khoản tạm khóa 15 phút. Thử lại sau hoặc liên hệ Admin.",
+      "accountDisabledMessage": "Tài khoản đã bị khóa, vui lòng liên hệ Admin để mở khóa.",
+      "invalidUserMessage": "Sai tài khoản hoặc mật khẩu. Sau 5 lần sai, tài khoản tạm khóa 15 phút rồi tự mở. Có thể dùng Quên mật khẩu hoặc liên hệ Admin.",
+      "usernameOrEmail": "Email hoặc số điện thoại",
+      "updatePasswordTitle": "Đặt mật khẩu cho lần đăng nhập đầu tiên"
+    },
+    "en": {
+      "accountPermanentlyDisabledMessage": "Tài khoản đã bị khóa, vui lòng liên hệ Admin để mở khóa.",
+      "accountTemporarilyDisabledMessage": "Sai thông tin đăng nhập 5 lần — tài khoản tạm khóa 15 phút. Thử lại sau hoặc liên hệ Admin.",
+      "accountDisabledMessage": "Tài khoản đã bị khóa, vui lòng liên hệ Admin để mở khóa.",
+      "invalidUserMessage": "Sai tài khoản hoặc mật khẩu. Sau 5 lần sai, tài khoản tạm khóa 15 phút rồi tự mở. Có thể dùng Quên mật khẩu hoặc liên hệ Admin.",
+      "usernameOrEmail": "Email hoặc số điện thoại",
+      "updatePasswordTitle": "Đặt mật khẩu cho lần đăng nhập đầu tiên"
+    }
+  },
+  "attributes": {
+    "policy_note": "ADR-0061 bổ sung 30/11/2026 (#323): realm riêng cho người dùng App HTX (htx-app, web /htx) và tài khoản dịch vụ của hệ HTX, trên cùng instance Keycloak của nền tảng. Vai chỉ gồm vai của hệ HTX; backend lọc mọi vai khác (authz.HTXRealmRoles) và chỉ nhận token realm này ở nhóm API HTX của Application API (Admin API, api-internal: 401). Hồ sơ người dùng giữ tenant_id, org_ref, phone_number như realm agrigreen. Khóa tạm, mật khẩu, phiên theo realm agrigreen. Tài khoản HTX cũ chuyển từ realm agrigreen giữ nguyên id (= sub) bằng scripts/htx-realm-move (docs/runbooks/htx-realm-move.md). URL web /htx lấy từ AG_HTX_WEB_PUBLIC_URL lúc nhập realm."
+  },
+  "roles": {
+    "realm": [
+      { "name": "coop_manager", "description": "Quản lý HTX/THT — nông hộ, thửa của chính HTX mình" },
+      { "name": "farmer", "description": "Nông dân App HTX — tên đăng nhập là SĐT; phạm vi = nông hộ liên kết với tài khoản (pf/accounts farmer_link), không org_ref; kích hoạt bằng QR/liên kết một lần" },
+      { "name": "htx_anchor_sync", "description": "Tài khoản dịch vụ hệ HTX (client agrigreen-htx-connector, #316, #323): chỉ tra neo HTX theo MST và nhận quyền ở /v1/connector/htx-anchors; mọi lời gọi ghi vết kiểm toán (ADR-0061)" },
+      { "name": "htx_plot_import", "description": "Tài khoản dịch vụ hệ HTX (client agrigreen-htx-connector, #319, #323): chỉ đẩy thửa HTX được phép chia sẻ vào lớp hình học dùng chung pf/geo ở /v1/connector/geo/plot-imports (ADR-0061)" },
+      { "name": "offline_access", "description": "Refresh token ngoại tuyến (App HTX, tối đa 72 giờ không trực tuyến)" },
+      { "name": "default-roles-htx", "description": "Vai mặc định của realm — KHÔNG gồm vai nghiệp vụ nào", "composite": true, "composites": { "realm": ["offline_access"] } }
+    ]
+  },
+  "users": [
+    {
+      "username": "service-account-agrigreen-htx-connector",
+      "enabled": true,
+      "serviceAccountClientId": "agrigreen-htx-connector",
+      "realmRoles": ["htx_anchor_sync", "htx_plot_import"]
+    }
+  ],
+  "defaultRole": { "name": "default-roles-htx", "composite": true },
+  "defaultDefaultClientScopes": ["basic", "roles", "web-origins", "profile", "agrigreen-claims"],
+  "defaultOptionalClientScopes": ["offline_access"],
+  "components": {
+    "org.keycloak.userprofile.UserProfileProvider": [
+      {
+        "providerId": "declarative-user-profile",
+        "subComponents": {},
+        "config": {
+          "kc.user.profile.config": [
+            "{\"attributes\":[{\"name\":\"username\",\"displayName\":\"${username}\",\"validations\":{\"length\":{\"min\":3,\"max\":255},\"username-prohibited-characters\":{},\"up-username-not-idn-homograph\":{}},\"permissions\":{\"view\":[\"admin\",\"user\"],\"edit\":[\"admin\",\"user\"]},\"multivalued\":false},{\"name\":\"email\",\"displayName\":\"${email}\",\"validations\":{\"email\":{},\"length\":{\"max\":255}},\"permissions\":{\"view\":[\"admin\",\"user\"],\"edit\":[\"admin\",\"user\"]},\"multivalued\":false},{\"name\":\"firstName\",\"displayName\":\"${firstName}\",\"validations\":{\"length\":{\"max\":255},\"person-name-prohibited-characters\":{}},\"permissions\":{\"view\":[\"admin\",\"user\"],\"edit\":[\"admin\",\"user\"]},\"multivalued\":false},{\"name\":\"lastName\",\"displayName\":\"${lastName}\",\"validations\":{\"length\":{\"max\":255},\"person-name-prohibited-characters\":{}},\"permissions\":{\"view\":[\"admin\",\"user\"],\"edit\":[\"admin\",\"user\"]},\"multivalued\":false},{\"name\":\"tenant_id\",\"displayName\":\"Tenant (UUID)\",\"validations\":{\"pattern\":{\"pattern\":\"^[0-9a-fA-F-]{36}$\",\"error-message\":\"tenant_id phải là UUID\"}},\"permissions\":{\"view\":[\"admin\"],\"edit\":[\"admin\"]},\"multivalued\":false},{\"name\":\"phone_number\",\"displayName\":\"Số điện thoại\",\"validations\":{\"pattern\":{\"pattern\":\"^0[0-9]{9}$\",\"error-message\":\"phone_number phải gồm 10 chữ số, bắt đầu bằng 0\"}},\"permissions\":{\"view\":[\"admin\",\"user\"],\"edit\":[\"admin\"]},\"multivalued\":false},{\"name\":\"org_ref\",\"displayName\":\"Đơn vị công tác (org_ref, UUID)\",\"validations\":{\"pattern\":{\"pattern\":\"^[0-9a-fA-F-]{36}$\",\"error-message\":\"org_ref phải là UUID\"}},\"permissions\":{\"view\":[\"admin\"],\"edit\":[\"admin\"]},\"multivalued\":false}],\"groups\":[{\"name\":\"user-metadata\",\"displayHeader\":\"User metadata\",\"displayDescription\":\"Attributes, which refer to user metadata\"}]}"
+          ]
+        }
+      }
+    ]
+  },
+  "authenticatorConfig": [
+    { "alias": "htx-amr-pwd", "config": { "default.reference.value": "pwd", "default.reference.maxAge": "86400" } },
+    { "alias": "htx-amr-otp", "config": { "default.reference.value": "otp", "default.reference.maxAge": "86400" } }
+  ],
+  "authenticationFlows": [
+    {
+      "alias": "htx password recovery", "description": "Quên mật khẩu qua email; GIỮ nguyên credential TOTP, không tự reset OTP",
+      "providerId": "basic-flow", "topLevel": true, "builtIn": false,
+      "authenticationExecutions": [
+        { "authenticator": "reset-credentials-choose-user", "authenticatorFlow": false, "requirement": "REQUIRED", "priority": 10 },
+        { "authenticator": "reset-credential-email", "authenticatorFlow": false, "requirement": "REQUIRED", "priority": 20 },
+        { "flowAlias": "htx recovery configured otp", "authenticatorFlow": true, "requirement": "CONDITIONAL", "priority": 30 },
+        { "authenticator": "reset-password", "authenticatorFlow": false, "requirement": "REQUIRED", "priority": 40 }
+      ]
+    },
+    {
+      "alias": "htx recovery configured otp", "description": "Người đã tự cấu hình OTP phải xác thực OTP trước khi đặt lại mật khẩu",
+      "providerId": "basic-flow", "topLevel": false, "builtIn": false,
+      "authenticationExecutions": [
+        { "authenticator": "conditional-user-configured", "authenticatorFlow": false, "requirement": "REQUIRED", "priority": 10 },
+        { "authenticator": "auth-otp-form", "authenticatorConfig": "htx-amr-otp", "authenticatorFlow": false, "requirement": "REQUIRED", "priority": 20 }
+      ]
+    },
+    {
+      "alias": "htx browser",
+      "description": "Cookie hoặc mật khẩu, rồi OTP khi người dùng đã tự cấu hình; gắn amr pwd/otp",
+      "providerId": "basic-flow",
+      "topLevel": true,
+      "builtIn": false,
+      "authenticationExecutions": [
+        { "authenticator": "auth-cookie", "authenticatorFlow": false, "autheticatorFlow": false, "requirement": "ALTERNATIVE", "priority": 10, "userSetupAllowed": false },
+        { "flowAlias": "htx browser forms", "authenticatorFlow": true, "autheticatorFlow": true, "requirement": "ALTERNATIVE", "priority": 30, "userSetupAllowed": false }
+      ]
+    },
+    {
+      "alias": "htx browser forms",
+      "description": "Tên đăng nhập (SĐT/email)/mật khẩu, rồi OTP nếu đã cấu hình",
+      "providerId": "basic-flow",
+      "topLevel": false,
+      "builtIn": false,
+      "authenticationExecutions": [
+        { "authenticator": "auth-username-password-form", "authenticatorConfig": "htx-amr-pwd", "authenticatorFlow": false, "autheticatorFlow": false, "requirement": "REQUIRED", "priority": 10, "userSetupAllowed": false },
+        { "flowAlias": "htx browser - OTP da cau hinh", "authenticatorFlow": true, "autheticatorFlow": true, "requirement": "CONDITIONAL", "priority": 20, "userSetupAllowed": false }
+      ]
+    },
+    {
+      "alias": "htx browser - OTP da cau hinh",
+      "description": "Người đã tự cấu hình TOTP phải nhập OTP",
+      "providerId": "basic-flow",
+      "topLevel": false,
+      "builtIn": false,
+      "authenticationExecutions": [
+        { "authenticator": "conditional-user-configured", "authenticatorFlow": false, "autheticatorFlow": false, "requirement": "REQUIRED", "priority": 10, "userSetupAllowed": false },
+        { "authenticator": "auth-otp-form", "authenticatorConfig": "htx-amr-otp", "authenticatorFlow": false, "autheticatorFlow": false, "requirement": "REQUIRED", "priority": 20, "userSetupAllowed": false }
+      ]
+    }
+  ],
+  "clientScopes": [
+    {
+      "name": "profile", "protocol": "openid-connect",
+      "attributes": { "include.in.token.scope": "true", "display.on.consent.screen": "false" },
+      "protocolMappers": [
+        { "name": "username", "protocol": "openid-connect", "protocolMapper": "oidc-usermodel-property-mapper",
+          "config": { "user.attribute": "username", "claim.name": "preferred_username", "jsonType.label": "String", "id.token.claim": "true", "access.token.claim": "true", "userinfo.token.claim": "true" } }
+      ]
+    },
+    {
+      "name": "basic",
+      "description": "sub và auth_time (Keycloak 25+ tách khỏi scope openid)",
+      "protocol": "openid-connect",
+      "attributes": { "include.in.token.scope": "false", "display.on.consent.screen": "false" },
+      "protocolMappers": [
+        { "name": "sub", "protocol": "openid-connect", "protocolMapper": "oidc-sub-mapper", "config": { "access.token.claim": "true", "introspection.token.claim": "true" } },
+        { "name": "auth_time", "protocol": "openid-connect", "protocolMapper": "oidc-usersessionmodel-note-mapper",
+          "config": { "user.session.note": "AUTH_TIME", "claim.name": "auth_time", "jsonType.label": "long", "id.token.claim": "true", "access.token.claim": "true", "introspection.token.claim": "true" } }
+      ]
+    },
+    {
+      "name": "roles",
+      "description": "Vai realm vào realm_access.roles — backend đọc claim này (authz.Verify), lọc còn authz.HTXRealmRoles",
+      "protocol": "openid-connect",
+      "attributes": { "include.in.token.scope": "false", "display.on.consent.screen": "false" },
+      "protocolMappers": [
+        { "name": "realm roles", "protocol": "openid-connect", "protocolMapper": "oidc-usermodel-realm-role-mapper",
+          "config": { "claim.name": "realm_access.roles", "jsonType.label": "String", "multivalued": "true", "access.token.claim": "true", "id.token.claim": "false", "userinfo.token.claim": "false", "introspection.token.claim": "true" } },
+        { "name": "audience resolve", "protocol": "openid-connect", "protocolMapper": "oidc-audience-resolve-mapper", "config": { "access.token.claim": "true", "introspection.token.claim": "true" } }
+      ]
+    },
+    {
+      "name": "web-origins",
+      "description": "allowed-origins trong token",
+      "protocol": "openid-connect",
+      "attributes": { "include.in.token.scope": "false", "display.on.consent.screen": "false" },
+      "protocolMappers": [
+        { "name": "allowed web origins", "protocol": "openid-connect", "protocolMapper": "oidc-allowed-origins-mapper", "config": { "access.token.claim": "true", "introspection.token.claim": "true" } }
+      ]
+    },
+    {
+      "name": "offline_access",
+      "description": "OpenID Connect built-in scope: offline_access",
+      "protocol": "openid-connect",
+      "attributes": { "consent.screen.text": "${offlineAccessScopeConsentText}", "display.on.consent.screen": "true" }
+    },
+    {
+      "name": "agrigreen-claims",
+      "description": "Claim backend đọc: tenant_id, org_ref, aud agrigreen-api (Application API), amr — như realm agrigreen",
+      "protocol": "openid-connect",
+      "attributes": { "include.in.token.scope": "false" },
+      "protocolMappers": [
+        { "name": "tenant_id", "protocol": "openid-connect", "protocolMapper": "oidc-usermodel-attribute-mapper",
+          "config": { "user.attribute": "tenant_id", "claim.name": "tenant_id", "jsonType.label": "String", "access.token.claim": "true", "id.token.claim": "false", "userinfo.token.claim": "false" } },
+        { "name": "org_ref", "protocol": "openid-connect", "protocolMapper": "oidc-usermodel-attribute-mapper",
+          "config": { "user.attribute": "org_ref", "claim.name": "org_ref", "jsonType.label": "String", "access.token.claim": "true", "id.token.claim": "false", "userinfo.token.claim": "false" } },
+        { "name": "audience agrigreen-api", "protocol": "openid-connect", "protocolMapper": "oidc-audience-mapper",
+          "config": { "included.client.audience": "agrigreen-api", "access.token.claim": "true", "id.token.claim": "false" } },
+        { "name": "amr", "protocol": "openid-connect", "protocolMapper": "oidc-amr-mapper", "config": { "access.token.claim": "true", "id.token.claim": "true" } }
+      ]
+    }
+  ],
+  "clients": [
+    {
+      "clientId": "agrigreen-api",
+      "name": "AgriGreen Application API (audience của token realm htx)",
+      "enabled": true,
+      "bearerOnly": true,
+      "publicClient": false,
+      "standardFlowEnabled": false,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false
+    },
+    {
+      "clientId": "agrigreen-htx-app",
+      "name": "App Hợp tác xã (Flutter) — nông dân, quản lý HTX; tên đăng nhập là SĐT",
+      "description": "Client công khai PKCE; giữ tên client của realm agrigreen để khi chuyển chỉ đổi issuer lúc build app.",
+      "enabled": true,
+      "publicClient": true,
+      "standardFlowEnabled": true,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": false,
+      "redirectUris": ["vn.agrigreen.htx:/oauth2redirect"],
+      "attributes": { "pkce.code.challenge.method": "S256", "client.session.idle.timeout": "3600" },
+      "defaultClientScopes": ["basic", "roles", "web-origins", "profile", "agrigreen-claims"],
+      "optionalClientScopes": ["offline_access"]
+    },
+    {
+      "clientId": "htx-web",
+      "name": "Web HTX (/htx của web-ops, bản build riêng cho hệ HTX)",
+      "description": "Client công khai PKCE; bản build web HTX đặt NEXT_PUBLIC_OIDC_ISSUER = realm htx, NEXT_PUBLIC_OIDC_CLIENT_ID = htx-web.",
+      "enabled": true,
+      "publicClient": true,
+      "standardFlowEnabled": true,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": false,
+      "redirectUris": ["${AG_HTX_WEB_PUBLIC_URL:https://htx.invalid}/*"],
+      "webOrigins": ["${AG_HTX_WEB_PUBLIC_URL:https://htx.invalid}"],
+      "attributes": { "pkce.code.challenge.method": "S256", "post.logout.redirect.uris": "${AG_HTX_WEB_PUBLIC_URL:https://htx.invalid}/*", "client.session.idle.timeout": "14400", "client.session.max.lifespan": "36000" },
+      "defaultClientScopes": ["basic", "roles", "web-origins", "profile", "agrigreen-claims"]
+    },
+    {
+      "clientId": "agrigreen-htx-connector",
+      "name": "Hệ HTX — tài khoản dịch vụ gọi lõi chung (sổ định danh, lớp hình học chung; ADR-0061)",
+      "description": "Client credentials, không đăng nhập người dùng, bí mật do Keycloak sinh. Chỉ vai htx_anchor_sync, htx_plot_import; KHÔNG manage-users/realm-management. tenant_id của service account đặt theo tenant của triển khai.",
+      "enabled": true,
+      "publicClient": false,
+      "clientAuthenticatorType": "client-secret",
+      "serviceAccountsEnabled": true,
+      "standardFlowEnabled": false,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "defaultClientScopes": ["basic", "roles", "agrigreen-claims"]
+    }
+  ]
+}

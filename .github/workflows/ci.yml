@@ -706,6 +706,97 @@ jobs:
           test "$(claims "$kt" | jq -r .iss)" = "http://localhost:8180/realms/kn"
           test "$(curl -s -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $kt" http://127.0.0.1:8080/v1/me)" = 401
           test "$(curl -s -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $kt" http://127.0.0.1:8082/v1/accounts/users)" = 401
+      - name: Realm htx (ADR-0061, issue 323) — token htx chỉ vào nhóm API HTX; diễn tập chuyển tài khoản HTX
+        run: |
+          set -eu
+          kc=http://127.0.0.1:8180
+          test "$(curl -fsS --retry 10 --retry-delay 2 --retry-all-errors "$kc/realms/htx/.well-known/openid-configuration" | jq -r .issuer)" = "http://localhost:8180/realms/htx"
+          pw=$(sed -n 's/^KEYCLOAK_ADMIN_PASSWORD=//p' deploy/compose/.env | tr -d "'\"")
+          # Token quản trị master sống 60 giây: lấy mới cho mỗi nhóm lời gọi.
+          admtok() {
+            curl -fsS --data-urlencode grant_type=password --data-urlencode client_id=admin-cli --data-urlencode username=admin \
+              --data-urlencode "password=$pw" "$kc/realms/master/protocol/openid-connect/token" | jq -r .access_token
+          }
+          get() { curl -fsS -H "Authorization: Bearer $(admtok)" "$kc/admin/realms/$1"; }
+          cid() { get "$1/clients?clientId=$2" | jq -r '.[0].id'; }
+          token() {
+            s=$(get "$1/clients/$(cid "$1" "$2")/client-secret" | jq -r .value)
+            curl -fsS --data-urlencode grant_type=client_credentials --data-urlencode "client_id=$2" --data-urlencode "client_secret=$s" \
+              "$kc/realms/$1/protocol/openid-connect/token" | jq -r .access_token
+          }
+          login() {
+            curl -s --data-urlencode grant_type=password --data-urlencode "client_id=$2" --data-urlencode "username=$3" \
+              --data-urlencode "password=$upw" "$kc/realms/$1/protocol/openid-connect/token" | jq -r '.access_token // empty'
+          }
+          claims() { echo "$1" | cut -d. -f2 | tr '_-' '/+' | awk '{n = length($0) % 4; if (n == 2) $0 = $0 "=="; else if (n == 3) $0 = $0 "="; print}' | base64 -d; }
+          code() { curl -s -o /dev/null -w '%{http_code}' -X "$2" -H "Authorization: Bearer $1" -H 'Content-Type: application/json' \
+            -H "Idempotency-Key: ci-$(cat /proc/sys/kernel/random/uuid)" ${4:+-d "$4"} "http://127.0.0.1:$3"; }
+          # Tài khoản dịch vụ hệ HTX: chỉ htx_anchor_sync, htx_plot_import (+ vai mặc định), không vai client.
+          sa=$(get "htx/clients/$(cid htx agrigreen-htx-connector)/service-account-user")
+          said=$(echo "$sa" | jq -r .id)
+          test "$(get "htx/users/$said/role-mappings" | jq '.clientMappings // {} | length')" = 0
+          got=$(get "htx/users/$said/role-mappings/realm/composite" | jq -r '[.[].name] | sort | join(",")')
+          echo "vai hiệu lực của tài khoản dịch vụ HTX: $got"
+          test "$got" = "default-roles-htx,htx_anchor_sync,htx_plot_import,offline_access"
+          tid=$(cat /proc/sys/kernel/random/uuid)
+          echo "$sa" | jq --arg t "$tid" '.attributes = ((.attributes // {}) + {tenant_id: [$t]})' |
+            curl -fsS -X PUT -H "Authorization: Bearer $(admtok)" -H 'Content-Type: application/json' -d @- "$kc/admin/realms/htx/users/$said"
+          t=$(token htx agrigreen-htx-connector)
+          claims "$t" | jq -e --arg t "$tid" '.iss == "http://localhost:8180/realms/htx" and .tenant_id == $t
+            and (.aud | if type == "array" then index("agrigreen-api") != null else . == "agrigreen-api" end)' > /dev/null
+          # Trong nhóm API HTX: qua xác thực và phân quyền, MST chưa có neo → 404 của handler.
+          test "$(code "$t" GET "8080/v1/connector/htx-anchors?mst=0312345678")" = 404
+          for c in "GET 8080/v1/consents?subject_ref=$tid" "GET 8080/v1/partner/cooperatives" "GET 8080/v1/geo/standard-map"; do
+            set -- $c; r=$(code "$t" "$1" "$2"); echo "dịch vụ htx $1 :$2 → $r"; test "$r" = 403
+          done
+          for c in "GET 8082/v1/accounts/users" "POST 8082/v1/htx-anchors" "GET 8081/v1/hub/stocktakes/$tid"; do
+            set -- $c; r=$(code "$t" "$1" "$2" '{}'); echo "dịch vụ htx $1 :$2 → $r"; test "$r" = 401
+          done
+
+          # Diễn tập chuyển tài khoản (docs/runbooks/htx-realm-move.md) trên dữ liệu mẫu: 3 quản lý HTX, 4 nông dân chuyển;
+          # 2 người có thêm vai KN và 1 cán bộ KN ở lại realm agrigreen. Mẫu có dạng bản kc.sh export.
+          upw=$(head -c 24 /dev/urandom | base64 | tr -dc 'A-Za-z0-9' | head -c 20)Aa9
+          dir=$(mktemp -d)
+          u() { jq -n --arg id "$(cat /proc/sys/kernel/random/uuid)" --arg n "$1" --arg p "$upw" --arg t "$tid" --arg ph "$3" --argjson r "$2" \
+            '{id: $id, username: $n, enabled: true, emailVerified: false, attributes: {tenant_id: [$t], phone_number: [$ph]},
+              credentials: [{type: "password", value: $p, temporary: false}], realmRoles: ($r + ["default-roles-agrigreen"])}'; }
+          {
+            for i in 1 2 3; do u "ci-htx-cm$i" '["coop_manager"]' "090000000$i"; done
+            for i in 1 2 3 4; do u "ci-htx-fa$i" '["farmer"]' "091000000$i"; done
+            for i in 1 2; do u "ci-htx-mix$i" '["coop_manager","kn_officer"]' "092000000$i"; done
+            u ci-htx-kn1 '["kn_officer"]' 0930000001
+          } | jq -s '{realm: "agrigreen", users: .}' > "$dir/export.json"
+          # Trạng thái trước: tài khoản mẫu có ở realm agrigreen (giữ id như bản export).
+          jq '{ifResourceExists: "FAIL", users}' "$dir/export.json" |
+            curl -fsS -X POST -H "Authorization: Bearer $(admtok)" -H 'Content-Type: application/json' -d @- \
+              "$kc/admin/realms/agrigreen/partialImport" | jq -e '.added == 10' > /dev/null
+          fa=$(jq -r '.users[] | select(.username == "ci-htx-fa1") | .id' "$dir/export.json")
+          test "$(claims "$(login agrigreen agrigreen-seed ci-htx-fa1)" | jq -r .sub)" = "$fa"
+          mv=scripts/htx-realm-move/htx-realm-move.sh
+          sh "$mv" plan "$dir/plan" "$dir/export.json"
+          test "$(jq length "$dir/plan/manifest.json")" = 7
+          test "$(jq length "$dir/plan/conflicts.json")" = 2
+          test "$(jq '[.[] | select(.roles == ["coop_manager"])] | length' "$dir/plan/manifest.json")" = 3
+          test "$(jq '[.[] | select(.roles == ["farmer"])] | length' "$dir/plan/manifest.json")" = 4
+          # Bước ghi bị chặn khi chưa xác nhận.
+          if KC_URL=$kc KC_TOKEN=$(admtok) sh "$mv" apply "$dir/plan"; then echo "apply chạy khi chưa xác nhận" >&2; exit 1; fi
+          KC_URL=$kc KC_TOKEN=$(admtok) AG_HTX_MOVE_CONFIRM=yes sh "$mv" apply "$dir/plan"
+          KC_URL=$kc KC_TOKEN=$(admtok) sh "$mv" verify "$dir/plan"
+          # Người ở lại vẫn ở realm agrigreen.
+          for n in ci-htx-mix1 ci-htx-mix2 ci-htx-kn1; do test "$(get "agrigreen/users?exact=true&username=$n" | jq length)" = 1; done
+          # Sau chuyển: đăng nhập agrigreen hỏng; đăng nhập realm htx bằng mật khẩu cũ, cùng sub, chỉ vai HTX.
+          test -z "$(login agrigreen agrigreen-seed ci-htx-fa1)"
+          curl -fsS -X POST -H "Authorization: Bearer $(admtok)" -H 'Content-Type: application/json' \
+            -d '{"clientId":"ci-htx-ropc","publicClient":true,"directAccessGrantsEnabled":true,"standardFlowEnabled":false}' "$kc/admin/realms/htx/clients"
+          ht=$(login htx ci-htx-ropc ci-htx-fa1)
+          claims "$ht" | jq -e --arg s "$fa" --arg t "$tid" '.sub == $s and .tenant_id == $t and .iss == "http://localhost:8180/realms/htx"' > /dev/null
+          curl -fsS -H "Authorization: Bearer $ht" http://127.0.0.1:8080/v1/me | jq -e --arg s "$fa" '.actor_ref == $s and .roles == ["farmer"]' > /dev/null
+          test "$(code "$ht" GET "8080/v1/consents?subject_ref=$tid")" = 403
+          test "$(code "$ht" GET 8082/v1/accounts/users)" = 401
+          # Quay lui: tài khoản về realm agrigreen như cũ (cùng id, cùng mật khẩu), realm htx không còn.
+          KC_URL=$kc KC_TOKEN=$(admtok) AG_HTX_MOVE_CONFIRM=yes sh "$mv" rollback "$dir/plan"
+          test -z "$(login htx ci-htx-ropc ci-htx-fa1)"
+          test "$(claims "$(login agrigreen agrigreen-seed ci-htx-fa1)" | jq -r .sub)" = "$fa"
       - name: Internal API (mTLS) và optimizer
         run: |
           set -eu
@@ -793,6 +884,7 @@ jobs:
           test "$iss" = "https://auth.$D/realms/agrigreen"
           # ADR-0061: realm người dùng App KN cũng được nhập trên VPS (prepare.sh sinh kn-realm.json).
           test "$(curl -fsS "http://127.0.0.1:8180/realms/kn/.well-known/openid-configuration" | jq -r .issuer)" = "https://auth.$D/realms/kn"
+          test "$(curl -fsS "http://127.0.0.1:8180/realms/htx/.well-known/openid-configuration" | jq -r .issuer)" = "https://auth.$D/realms/htx"
           curl -fsS --retry 30 --retry-delay 2 --retry-all-errors -o /dev/null http://127.0.0.1:8080/readyz
           curl -fsS --retry 30 --retry-delay 2 --retry-all-errors -o /dev/null http://127.0.0.1:8081/readyz
           test "$(curl -s -o /dev/null -w '%{http_code}' -X OPTIONS -H "Origin: https://app.$D" -H 'Access-Control-Request-Method: GET' http://127.0.0.1:8080/v1/me)" = 204

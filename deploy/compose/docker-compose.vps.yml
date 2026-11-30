@@ -51,6 +51,10 @@ x-vps-notify-files: &vps-notify-files
 x-vps-oidc: &vps-oidc
   AG_OIDC_ISSUER: https://auth.${AG_DOMAIN}/realms/agrigreen
 
+# Realm htx của hệ HTX (#323): chỉ api-platform và identity-vault (prepare.sh sinh htx-realm.json).
+x-vps-oidc-htx: &vps-oidc-htx
+  AG_OIDC_HTX_ISSUER: https://auth.${AG_DOMAIN}/realms/htx
+
 # sslmode=disable giữa ứng dụng ↔ pgbouncer ↔ postgres (kế thừa docker-compose.yml): CHẤP NHẬN cho VPS MỘT
 # máy — lưu lượng chỉ trong mạng bridge nội bộ của Docker trên cùng host, không ra NIC vật lý. Phải xem lại
 # (bật TLS/verify-full hoặc ADR chấp nhận rủi ro) ngay khi DB tách sang máy khác hay chạy nhiều node.
@@ -153,7 +157,7 @@ services:
     mem_limit: 256m
     cpus: "1.00"
     environment:
-      <<: [*vps-env, *vps-oidc]
+      <<: [*vps-env, *vps-oidc, *vps-oidc-htx]
       AG_VAULT_ALLOW_PLAINTEXT: "1"
       AG_VAULT_ALLOW_LOCAL_KMS: "1"
 
@@ -163,7 +167,7 @@ services:
     mem_limit: 768m
     cpus: "2.00"
     environment:
-      <<: [*vps-env, *vps-oidc, *vps-proxy, *vps-notify]
+      <<: [*vps-env, *vps-oidc, *vps-oidc-htx, *vps-proxy, *vps-notify]
       AG_CORS_ORIGINS: https://app.${AG_DOMAIN}
       AG_KC_ACTIONS_REDIRECT_URI: https://app.${AG_DOMAIN}/
       # Cờ DEMO bỏ kiểm amr ở Admin API (authz.DemoMFABypassAllowed). Mặc định TẮT ở file dùng chung này: chỉ máy

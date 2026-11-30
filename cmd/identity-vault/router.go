@@ -31,6 +31,8 @@ type Deps struct {
 	// KMSLocal: kho chạy KEK phần mềm — phơi ở /readyz (kms_local=1) để vận hành thấy rủi ro (M10).
 	KMSLocal    bool
 	KMSProvider string
+	// HTXVerifier (tùy chọn) xác minh token realm htx của người dùng App HTX (#323); vai đã lọc còn vai HTX.
+	HTXVerifier *authz.Verifier
 }
 
 // maxBody giới hạn thân request.
@@ -54,7 +56,11 @@ func NewRouter(d Deps) *gin.Engine {
 		}
 		c.JSON(http.StatusOK, gin.H{"status": "ready", "kms_local": kmsLocal, "kms_provider": d.KMSProvider})
 	})
-	v1 := r.Group("/v1", httpx.Authenticate(d.Verifier))
+	var scopes []httpx.RealmScope
+	if d.HTXVerifier != nil {
+		scopes = append(scopes, httpx.RealmScope{Verifier: d.HTXVerifier, Prefixes: []string{"/v1"}})
+	}
+	v1 := r.Group("/v1", httpx.AuthenticateRealms(d.Verifier, scopes...))
 	d.Module.RegisterApp(v1)
 	return r
 }
