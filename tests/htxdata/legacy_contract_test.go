@@ -277,14 +277,14 @@ func (f *fixture) seed(tid uuid.UUID, other bool) {
 		if n == 1 && !other {
 			current = 102
 		}
-		f.exec(`INSERT INTO pf_coop.htx_anchor(tenant_id,anchor_id,anchor_key,mst,status,created_by_kind,created_by,
+		f.exec(`INSERT INTO pf_party.htx_anchor(tenant_id,anchor_id,anchor_key,mst,status,created_by_kind,created_by,
 		 provisional_org_ref,org_ref,htx_account_ref,claimed_at,claimed_by,last_event_id,last_seq)
 		 VALUES($1,$2,$3,$4,$5,'mkg',$6,$7,$8,$9,$10,$11,$12,1)`,
 			tid, ref(600+n), key, mst, status, ref(900), ref(org), ref(current), account, claimed, actor, ref(1600+n))
-		f.exec(`INSERT INTO pf_coop.htx_anchor_alias(tenant_id,org_ref,anchor_id,role,event_id)
+		f.exec(`INSERT INTO pf_party.htx_anchor_alias(tenant_id,org_ref,anchor_id,role,event_id)
 		 VALUES($1,$2,$3,'provisional',$4)`, tid, ref(org), ref(600+n), ref(1600+n))
 		if n == 1 && !other {
-			f.exec(`INSERT INTO pf_coop.htx_anchor_alias(tenant_id,org_ref,anchor_id,role,event_id)
+			f.exec(`INSERT INTO pf_party.htx_anchor_alias(tenant_id,org_ref,anchor_id,role,event_id)
 			 VALUES($1,$2,$3,'claimed',$4)`, tid, ref(102), ref(601), ref(1601))
 		}
 	}

@@ -1,0 +1,102 @@
+paths:
+# @ag-order: 258
+  /v1/connector/htx-anchors:
+    get:
+      summary: "Tài khoản dịch vụ App KN hoặc App HTX (kn_anchor_sync | htx_anchor_sync, #316): tra neo HTX theo mã số thuế"
+      description: |
+        Sổ định danh HTX ở lõi chung pf/party (ADR-0061 mục 2, bổ sung 30/11). MST nhập có khoảng trắng/gạch được chuẩn hóa.
+        Mọi lời gọi ghi vết kiểm toán (pf_party.htx_anchor_connector_call); không ghi được → 503
+        cooperative.htx_anchor_audit_unavailable.
+      operationId: connectorLookupHTXAnchor
+      tags: [party]
+      parameters:
+        - {name: mst, in: query, required: true, schema: {type: string}}
+      responses:
+        "200": {description: Neo theo MST, content: {application/json: {schema: {$ref: "#/components/schemas/ConnectorHTXAnchor"}}}}
+        "403": {$ref: "#/components/responses/Problem"}
+        "404": {description: "cooperative.htx_anchor_not_found", $ref: "#/components/responses/Problem"}
+        "422": {description: "cooperative.htx_anchor_mst_malformed", $ref: "#/components/responses/Problem"}
+        "503": {$ref: "#/components/responses/Problem"}
+    post:
+      summary: "Tài khoản dịch vụ App KN (vai kn_anchor_sync, #316): lập HTX tạm ở lõi — Nút HTX + neo created_by = kn"
+      description: |
+        ADR-0061 mục 2 bước 1. created_by luôn là kn. Gọi lại cùng Idempotency-Key → 200 cùng neo, không tạo Nút thứ hai.
+        MST đã có neo → 409 cooperative.htx_anchor_mst_taken kèm existing_anchor_id (App KN gắn vào neo đã có).
+        Nút HTX tạo trong phạm vi org_ref của token; không nhận người đại diện. Mọi lời gọi ghi vết kiểm toán.
+      operationId: connectorCreateHTXAnchor
+      tags: [party]
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [name, admin_unit_code]
+              properties:
+                name: {type: string, minLength: 1, maxLength: 200}
+                admin_unit_code: {type: string, description: "Mã xã còn hiệu lực"}
+                mst: {type: string, description: "Mã số thuế (10 số hoặc 10 + 3 số chi nhánh). Vắng = mã tạm"}
+      responses:
+        "200": {description: Gọi lặp cùng Idempotency-Key, content: {application/json: {schema: {$ref: "#/components/schemas/ConnectorHTXAnchor"}}}}
+        "201": {description: Đã lập, content: {application/json: {schema: {$ref: "#/components/schemas/ConnectorHTXAnchor"}}}}
+        "400": {description: "idempotency_key_required", $ref: "#/components/responses/Problem"}
+        "403": {$ref: "#/components/responses/Problem"}
+        "409": {description: "cooperative.htx_anchor_mst_taken (existing_anchor_id) | party.coop_name_taken", $ref: "#/components/responses/Problem"}
+        "422": {$ref: "#/components/responses/Problem"}
+        "503": {$ref: "#/components/responses/Problem"}
+# @ag-order: 258
+  /v1/connector/htx-anchors/{anchor_id}/claim:
+    post:
+      summary: "Tài khoản dịch vụ App HTX (vai htx_anchor_sync, #316): nhận quyền neo HTX theo mã số thuế đã xác minh"
+      description: |
+        ADR-0052, ADR-0061 mục 2 bước 2–3. Một lần mỗi neo, lũy đẳng (gọi lại cùng tài khoản + Nút → báo cáo đã ghi,
+        replayed = true), không chạy thử. Nút đích có dữ liệu → 409 cooperative.htx_anchor_claim_conflict kèm conflict_report;
+        neo đã nhận quyền bởi tài khoản/Nút khác → 409 cooperative.htx_anchor_already_claimed. Thành công phát đúng một sự
+        kiện pf.party.htx_anchor.claimed. Mọi lời gọi ghi vết kiểm toán.
+      operationId: connectorClaimHTXAnchor
+      tags: [party]
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+        - {name: anchor_id, in: path, required: true, schema: {type: string, format: uuid}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [account_ref, verified_mst, verification_ref]
+              properties:
+                account_ref: {type: string, format: uuid, description: "Tài khoản HTX đã kích hoạt (trên hệ HTX)"}
+                verified_mst: {type: string, description: "Mã số thuế đã xác minh"}
+                verification_ref: {type: string, minLength: 3, maxLength: 200, description: "Chứng cứ xác minh mã số thuế"}
+                target_org_ref: {type: string, format: uuid, description: "Nút HTX đích (vắng = Nút tạm của neo)"}
+      responses:
+        "200": {description: Báo cáo nhận quyền (cùng dạng Admin API), content: {application/json: {schema: {type: object}}}}
+        "403": {$ref: "#/components/responses/Problem"}
+        "404": {$ref: "#/components/responses/Problem"}
+        "409": {$ref: "#/components/responses/Problem"}
+        "422": {$ref: "#/components/responses/Problem"}
+        "503": {$ref: "#/components/responses/Problem"}
+components:
+  schemas:
+# @ag-order: 768
+    ConnectorHTXAnchor:
+      type: object
+      description: "Neo HTX cho bộ nối App KN (#316) — không bí danh, tài khoản HTX, thỏa thuận"
+      required: [anchor_id, anchor_key, mst, temporary, status, created_by, org_ref, confirmation_status, confirmation_label, claimed_at, created_at]
+      properties:
+        anchor_id: {type: string, format: uuid}
+        anchor_key: {type: string, description: "MST chính tắc hoặc mã tạm TMP-XXXXXXXXXXXX"}
+        mst: {type: [string, "null"]}
+        temporary: {type: boolean}
+        status: {type: string, enum: [provisional, claimed]}
+        created_by: {type: string, enum: [kn, mkg]}
+        org_ref: {type: string, format: uuid, description: "Nút HTX hiện hành trên nền dùng chung"}
+        confirmation_status: {type: string, enum: [confirmed, unconfirmed]}
+        confirmation_label: {type: string, enum: ["Đã xác nhận", "Chưa xác nhận"]}
+        claimed_at: {type: [string, "null"], format: date-time}
+        created_at: {type: string, format: date-time}

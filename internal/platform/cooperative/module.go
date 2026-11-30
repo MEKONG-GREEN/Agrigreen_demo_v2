@@ -19,8 +19,6 @@ import (
 	"github.com/google/uuid"
 
 	apiclientport "github.com/MEKONG-GREEN/Agrigreen_demo_v2/internal/platform/apiclient/port"
-	anchorapp "github.com/MEKONG-GREEN/Agrigreen_demo_v2/internal/platform/cooperative/anchor/app"
-	anchorhttp "github.com/MEKONG-GREEN/Agrigreen_demo_v2/internal/platform/cooperative/anchor/handler"
 	"github.com/MEKONG-GREEN/Agrigreen_demo_v2/internal/platform/cooperative/app"
 	bilateralapp "github.com/MEKONG-GREEN/Agrigreen_demo_v2/internal/platform/cooperative/bilateral/app"
 	bilateralhttp "github.com/MEKONG-GREEN/Agrigreen_demo_v2/internal/platform/cooperative/bilateral/handler"
@@ -55,8 +53,7 @@ type Sources = store.Sources
 // (như trước W3.3 ở module chủ cũ).
 type Deps struct {
 	// Scope: phạm vi TW → Tỉnh → Xã của người gọi (pf/party, ADR-0009).
-	Scope                partyport.ScopeResolver
-	CooperativeRegistrar partyport.CooperativeRegistrar // ORGUI: tạo HTX ngay trong luồng Neo
+	Scope partyport.ScopeResolver
 	// Orgs: Nút tổ chức (HTX = Nút kind=cooperative); nếu cũng là partyport.OrgCodes thì nhập tệp theo Mã HTX được.
 	Orgs partyport.Orgs
 	// Dir: đọc Nút theo lô (danh bạ, thống kê, marker HTX — hồ sơ ở pf_coop, Nút ở pf_party).
@@ -90,8 +87,9 @@ type Module struct {
 	bilateral   *bilateralapp.Service
 	bilateralOn bool
 	ledger      bilateralapp.Ledger
-	// D2 (ADR-0052): neo HTX theo MST, HTX tạm, nhận quyền, trạng thái xác nhận.
-	anchor *anchorapp.Service
+	// D2 (ADR-0052): sổ neo HTX ở lõi chung pf/party từ #316 — hệ HTX chỉ đọc trạng thái xác nhận, bí danh qua hợp đồng
+	// pf_party_pub.v1_htx_anchor_aliases và trả số dòng dữ liệu của mình cho báo cáo nhận quyền.
+	anchors app.Anchors
 }
 
 // New tạo module; mọi giao dịch chạy dưới r_cooperative (db.ForModule(DBModule)).
@@ -108,8 +106,8 @@ func New(db tenant.Beginner, clk clock.Clock, deps Deps) *Module {
 		Catalogs: deps.Catalogs, GpsLog: deps.GpsLog, Members: memberships{m.member}, Units: deps.AdminUnits}
 	m.bilateral = &bilateralapp.Service{DB: db, Clock: clk}
 	m.ledger = bilateralapp.Ledger{DB: db, Clock: clk}
-	m.anchor = &anchorapp.Service{DB: db, Clock: clk, Creator: deps.CooperativeRegistrar}
-	m.plot.Anchors = m.anchor
+	m.anchors = app.Anchors{DB: db}
+	m.plot.Anchors = m.anchors
 	m.svc.Store = store.Sources{
 		Cooperatives: cooperatives{m.member, m.plot},
 		Households:   households{m.member, m.plot},
@@ -176,16 +174,15 @@ func (m *Module) RegisterAdmin(rg *gin.RouterGroup) {
 	seasonhttp.Handler{Svc: m.season}.RegisterAdmin(rg)
 	plothttp.Handler{Svc: m.plot}.RegisterAdmin(rg)
 	memberhttp.Handler{Svc: m.member}.RegisterAdmin(rg)
-	anchorhttp.Handler{Svc: m.anchor}.RegisterAdmin(rg)
 }
 
-// Anchors trả use case neo HTX (D2 — kiểm thử, gốc lắp ráp).
-func (m *Module) Anchors() *anchorapp.Service { return m.anchor }
+// HTXData (#316) cho sổ neo ở lõi (party.Module.UseHTXData): số dòng dữ liệu của hệ HTX gắn một Nút.
+func (m *Module) HTXData() partyport.HTXData { return m.anchors }
 
 // HTXConfirmations trả cổng trạng thái xác nhận HTX (D2, ADR-0052) cho đường đọc cấp báo cáo của module khác.
-func (m *Module) HTXConfirmations() port.HTXConfirmations { return htxConfirmations{m.anchor} }
+func (m *Module) HTXConfirmations() port.HTXConfirmations { return htxConfirmations{m.anchors} }
 
-type htxConfirmations struct{ a *anchorapp.Service }
+type htxConfirmations struct{ a app.Anchors }
 
 func (h htxConfirmations) Confirmations(ctx context.Context, coops []uuid.UUID) (map[uuid.UUID]string, error) {
 	ok, err := h.a.Confirmed(ctx, coops)
