@@ -225,7 +225,7 @@ func (s *Service) createFarmer(ctx context.Context, a *farmerActor, in FarmerInp
 	}
 	id, err := s.Dir.CreateUser(ctx, port.NewUser{
 		Username: prof.Phone, Phone: prof.Phone, FirstName: prof.FirstName, LastName: prof.LastName,
-		TenantID: a.p.TenantID, RequiredActions: farmerActions,
+		TenantID: a.p.TenantID, RequiredActions: farmerActions, Roles: []string{port.RoleFarmer},
 	})
 	if err != nil {
 		return FarmerResult{}, dirErr(err)

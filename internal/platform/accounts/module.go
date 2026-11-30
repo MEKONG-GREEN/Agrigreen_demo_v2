@@ -8,7 +8,9 @@ package accounts
 
 import (
 	"context"
+	"errors"
 	"log/slog"
+	"os"
 	"time"
 
 	"github.com/gin-gonic/gin"
@@ -270,17 +272,35 @@ func (m *Module) RunDormant(ctx context.Context, tenants app.TenantLister) (app.
 var OrgStatusEvents = []string{partyport.EventOrgDeactivated, partyport.EventOrgReactivated}
 
 // DirectoryFromEnv dựng client Keycloak Admin REST từ AG_KC_*; chưa đặt
-// AG_KC_ADMIN_URL → (nil, nil): module chạy nhưng trả 503.
+// AG_KC_ADMIN_URL → (nil, nil): module chạy nhưng trả 503. Đặt thêm AG_KC_HTX_* (#335) → Directory hai realm
+// (keycloak.Realms): tài khoản người dùng hệ HTX ở realm htx, tài khoản khác ở realm AG_KC_REALM.
 func DirectoryFromEnv() (port.Directory, error) {
 	cfg, ok, err := keycloak.ConfigFromEnv()
-	if err != nil || !ok {
+	if err != nil {
 		return nil, err
+	}
+	if !ok {
+		if os.Getenv("AG_KC_HTX_REALM") != "" {
+			return nil, errors.New("accounts: đặt AG_KC_HTX_REALM thì phải đặt AG_KC_ADMIN_URL")
+		}
+		return nil, nil
 	}
 	c, err := keycloak.New(cfg)
 	if err != nil {
 		return nil, err
 	}
-	return c, nil
+	hcfg, ok, err := keycloak.HTXConfigFromEnv(cfg)
+	if err != nil {
+		return nil, err
+	}
+	if !ok {
+		return c, nil
+	}
+	h, err := keycloak.New(hcfg)
+	if err != nil {
+		return nil, err
+	}
+	return &keycloak.Realms{Main: c, HTX: h}, nil
 }
 
 // MemoryDirectory là Directory trong bộ nhớ cho kiểm thử và chạy thử.

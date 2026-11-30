@@ -89,6 +89,29 @@ func ConfigFromEnv() (cfg Config, ok bool, err error) {
 	return cfg, true, nil
 }
 
+// HTXConfigFromEnv đọc tài khoản dịch vụ của realm htx (#335): AG_KC_HTX_REALM, AG_KC_HTX_CLIENT_ID,
+// AG_KC_HTX_CLIENT_SECRET (bắt buộc cùng nhau), AG_KC_HTX_ACTIONS_CLIENT_ID, AG_KC_HTX_ACTIONS_REDIRECT_URI,
+// AG_KC_HTX_ACTION_LINK_URL. Máy chủ, timeout, thời gian khóa tạm lấy từ main (cùng instance Keycloak).
+// ok=false khi không đặt AG_KC_HTX_REALM.
+func HTXConfigFromEnv(main Config) (cfg Config, ok bool, err error) {
+	cfg = Config{
+		BaseURL: main.BaseURL, Timeout: main.Timeout, LockoutWait: main.LockoutWait,
+		Realm: os.Getenv("AG_KC_HTX_REALM"), ClientID: os.Getenv("AG_KC_HTX_CLIENT_ID"), ClientSecret: os.Getenv("AG_KC_HTX_CLIENT_SECRET"),
+		ActionsClientID: os.Getenv("AG_KC_HTX_ACTIONS_CLIENT_ID"), ActionsRedirectURI: os.Getenv("AG_KC_HTX_ACTIONS_REDIRECT_URI"),
+		ActionLinkURL: os.Getenv("AG_KC_HTX_ACTION_LINK_URL"),
+	}
+	if cfg.Realm == "" {
+		return cfg, false, nil
+	}
+	if cfg.ClientID == "" || cfg.ClientSecret == "" {
+		return cfg, false, errors.New("keycloak: đặt AG_KC_HTX_REALM thì phải đặt đủ AG_KC_HTX_CLIENT_ID, AG_KC_HTX_CLIENT_SECRET")
+	}
+	if cfg.Realm == main.Realm {
+		return cfg, false, errors.New("keycloak: AG_KC_HTX_REALM phải khác AG_KC_REALM")
+	}
+	return cfg, true, nil
+}
+
 // DefaultLockoutWait là thời gian khóa tạm của realm (P0-VPS-OPS #131: waitIncrementSeconds =
 // maxFailureWaitSeconds = 900); cmd/api-platform realm_test và lockout_test giữ hai nơi khớp nhau.
 const DefaultLockoutWait = 15 * time.Minute
@@ -339,25 +362,9 @@ func (c *Client) GetUser(ctx context.Context, id uuid.UUID) (port.User, error) {
 
 // FindUsers tìm người dùng theo thuộc tính (so khớp chính xác), tên đăng nhập hoặc email.
 func (c *Client) FindUsers(ctx context.Context, q port.Query) ([]port.User, error) {
-	v := url.Values{"briefRepresentation": {"false"}}
-	if len(q.Attributes) > 0 {
-		keys := make([]string, 0, len(q.Attributes))
-		for k := range q.Attributes {
-			keys = append(keys, k)
-		}
-		slices.Sort(keys)
-		parts := make([]string, 0, len(keys))
-		for _, k := range keys {
-			parts = append(parts, k+":"+q.Attributes[k])
-		}
-		v.Set("q", strings.Join(parts, " "))
-	}
-	if q.Username != "" {
-		v.Set("username", q.Username)
-		v.Set("exact", "true")
-	}
-	if q.Email != "" {
-		v.Set("email", q.Email)
+	v := filterValues(q)
+	v.Set("briefRepresentation", "false")
+	if q.Username != "" || q.Email != "" {
 		v.Set("exact", "true")
 	}
 	if q.First > 0 {
@@ -381,6 +388,40 @@ func (c *Client) FindUsers(ctx context.Context, q port.Query) ([]port.User, erro
 		out = append(out, u)
 	}
 	return out, nil
+}
+
+// CountUsers đếm người dùng khớp q (GET /users/count, bỏ qua First/Max). Keycloak không có so khớp chính xác ở
+// endpoint này: chỉ dùng cho lọc thuộc tính (phân trang qua hai realm của Realms).
+func (c *Client) CountUsers(ctx context.Context, q port.Query) (int, error) {
+	var n int
+	if _, err := c.do(ctx, "đếm người dùng", http.MethodGet, "/users/count", filterValues(q), nil, &n); err != nil {
+		return 0, err
+	}
+	return n, nil
+}
+
+// filterValues là tham số lọc chung của /users và /users/count.
+func filterValues(q port.Query) url.Values {
+	v := url.Values{}
+	if len(q.Attributes) > 0 {
+		keys := make([]string, 0, len(q.Attributes))
+		for k := range q.Attributes {
+			keys = append(keys, k)
+		}
+		slices.Sort(keys)
+		parts := make([]string, 0, len(keys))
+		for _, k := range keys {
+			parts = append(parts, k+":"+q.Attributes[k])
+		}
+		v.Set("q", strings.Join(parts, " "))
+	}
+	if q.Username != "" {
+		v.Set("username", q.Username)
+	}
+	if q.Email != "" {
+		v.Set("email", q.Email)
+	}
+	return v
 }
 
 // DeleteUser xóa người dùng (chỉ để bù khi tạo thất bại giữa chừng).

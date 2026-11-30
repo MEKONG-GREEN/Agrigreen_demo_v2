@@ -14,6 +14,13 @@ if [ -f "$target" ] && [ "${1:-}" != "--force" ]; then
 ')" >> "$target"
     echo "Đã bổ sung AG_KC_CLIENT_SECRET vào $target (giá trị không in ra). Tạo lại container keycloak để nhập lại realm."
   fi
+  # #335: tài khoản dịch vụ pf/accounts của realm htx (agrigreen-htx-accounts).
+  if ! grep -q '^AG_KC_HTX_CLIENT_SECRET=' "$target"; then
+    [ -z "$(tail -c1 "$target")" ] || echo >> "$target"
+    echo "AG_KC_HTX_CLIENT_SECRET=$(head -c 32 /dev/urandom | od -An -v -tx1 | tr -d ' 
+')" >> "$target"
+    echo "Đã bổ sung AG_KC_HTX_CLIENT_SECRET vào $target (giá trị không in ra). Realm htx đã nhập thì thêm client agrigreen-htx-accounts (docs/runbooks/htx-realm-move.md)."
+  fi
   # G3 (ADR-0018): tài khoản RabbitMQ riêng của vhost mkg.internal.
   if ! grep -q '^AMQP_INTERNAL_PASSWORD=' "$target"; then
     [ -z "$(tail -c1 "$target")" ] || echo >> "$target"
@@ -50,6 +57,7 @@ tmp="$target.tmp.$$"
   echo "AG_VAULT_BLIND_KEY='$(b64 32)'"
   echo "AG_ANCHOR_SIGNING_KEY='$(b64 32)'"
   echo "AG_KC_CLIENT_SECRET=$(hex 32)"
+  echo "AG_KC_HTX_CLIENT_SECRET=$(hex 32)"
   # Public API (G5, docker compose --profile phasek): pepper HMAC khóa API phiên bản 1 (ADR-0022 mục 4, ≥ 32 byte).
   echo "AG_APIKEY_PEPPER_V1=$(hex 32)"
   # Sao lưu (docker-compose.backup.yml): mã hóa kho pgBackRest, kho S3 thứ hai với danh tính ghi/đọc tách biệt.

@@ -214,6 +214,33 @@ func (m *Memory) FindUsers(_ context.Context, q port.Query) ([]port.User, error)
 	if err := m.fail("FindUsers"); err != nil {
 		return nil, err
 	}
+	match := m.match(q)
+	maxN := q.Max
+	if maxN <= 0 {
+		maxN = 100
+	}
+	if q.First >= len(match) {
+		return []port.User{}, nil
+	}
+	match = match[q.First:]
+	if len(match) > maxN {
+		match = match[:maxN]
+	}
+	return match, nil
+}
+
+// CountUsers đếm người dùng khớp q (như Client.CountUsers, bỏ qua First/Max).
+func (m *Memory) CountUsers(_ context.Context, q port.Query) (int, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if err := m.fail("CountUsers"); err != nil {
+		return 0, err
+	}
+	return len(m.match(q)), nil
+}
+
+// match trả người dùng khớp q theo thứ tự tạo. Gọi khi đang giữ m.mu.
+func (m *Memory) match(q port.Query) []port.User {
 	var match []port.User
 	for _, id := range m.order {
 		mu, ok := m.users[id]
@@ -238,18 +265,7 @@ func (m *Memory) FindUsers(_ context.Context, q port.Query) ([]port.User, error)
 			match = append(match, u)
 		}
 	}
-	maxN := q.Max
-	if maxN <= 0 {
-		maxN = 100
-	}
-	if q.First >= len(match) {
-		return []port.User{}, nil
-	}
-	match = match[q.First:]
-	if len(match) > maxN {
-		match = match[:maxN]
-	}
-	return match, nil
+	return match
 }
 
 // DeleteUser thực hiện port.Directory.
