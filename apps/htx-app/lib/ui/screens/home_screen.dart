@@ -19,6 +19,7 @@ import 'notifications_screen.dart';
 import 'plot_map_screen.dart';
 import 'plots_screen.dart';
 import 'review_screen.dart';
+import 'claim_screen.dart';
 import 'staff_screen.dart';
 import 'support_screen.dart';
 import 'sync_queue_screen.dart';
@@ -129,6 +130,11 @@ class HomeScreen extends ConsumerWidget {
           icon: Icons.agriculture,
           label: 'Thu gom rơm MKG',
           onTap: () => open(const CollectionScreen()),
+        ),
+        BigTile(
+          icon: Icons.verified_user_outlined,
+          label: 'Nhận quyền & chia sẻ',
+          onTap: () => open(const ClaimScreen()),
         ),
         BigTile(
           icon: Icons.bar_chart,
