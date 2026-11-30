@@ -30,6 +30,7 @@ provides:
     - FormAvailability
     - FourEyes
     - GrantLookup
+    - HTXAnchors
     - HTXData
     - Households
     - ModuleEnablement
