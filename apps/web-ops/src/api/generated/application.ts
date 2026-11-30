@@ -4882,7 +4882,7 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Tài khoản dịch vụ App KN hoặc App HTX (kn_anchor_sync | htx_anchor_sync, #316): tra neo HTX theo mã số thuế
+         * Tài khoản dịch vụ App KN, MKG hoặc App HTX (kn_anchor_sync | mkg_anchor_sync | htx_anchor_sync, #316, #329): tra neo HTX theo mã số thuế
          * @description Sổ định danh HTX ở lõi chung pf/party (ADR-0061 mục 2, bổ sung 30/11). MST nhập có khoảng trắng/gạch được chuẩn hóa.
          *     Mọi lời gọi ghi vết kiểm toán (pf_party.htx_anchor_connector_call); không ghi được → 503
          *     cooperative.htx_anchor_audit_unavailable.
@@ -4890,10 +4890,12 @@ export interface paths {
         get: operations["connectorLookupHTXAnchor"];
         put?: never;
         /**
-         * Tài khoản dịch vụ App KN (vai kn_anchor_sync, #316): lập HTX tạm ở lõi — Nút HTX + neo created_by = kn
-         * @description ADR-0061 mục 2 bước 1. created_by luôn là kn. Gọi lại cùng Idempotency-Key → 200 cùng neo, không tạo Nút thứ hai.
-         *     MST đã có neo → 409 cooperative.htx_anchor_mst_taken kèm existing_anchor_id (App KN gắn vào neo đã có).
-         *     Nút HTX tạo trong phạm vi org_ref của token; không nhận người đại diện. Mọi lời gọi ghi vết kiểm toán.
+         * Tài khoản dịch vụ App KN hoặc MKG (kn_anchor_sync | mkg_anchor_sync, #316, #329): lập HTX tạm ở lõi — Nút HTX + neo
+         * @description ADR-0061 mục 2 bước 1. created_by suy từ vai của token: kn_anchor_sync → kn (Nút HTX dưới org_ref = TTKN tỉnh);
+         *     mkg_anchor_sync → mkg (Nút HTX đứng độc lập, phạm vi cả tenant, không gắn Nút). Token mang cả hai vai → 403.
+         *     Gọi lại cùng Idempotency-Key → 200 cùng neo, không tạo Nút thứ hai.
+         *     MST đã có neo → 409 cooperative.htx_anchor_mst_taken kèm existing_anchor_id (bên gọi gắn vào neo đã có).
+         *     App KN tạo Nút HTX trong phạm vi org_ref của token; không nhận người đại diện. Mọi lời gọi ghi vết kiểm toán.
          */
         post: operations["connectorCreateHTXAnchor"];
         delete?: never;

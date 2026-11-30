@@ -150,9 +150,11 @@ function CreateForm({ onCreated }: { onCreated: (id: string) => void }) {
   const [by, setBy] = useState<"kn" | "mkg">("kn");
   const [mst, setMst] = useState("");
   const [agreement, setAgreement] = useState("");
+  const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<ApiProblem | null>(null);
   const [idem, setIdem] = useState(newIdempotencyKey);
+  const reasonMissing = by === "mkg" && [...reason.trim()].length < 10;
   const mstHint =
     mst.trim() === ""
       ? "Không có MST → mã tạm TMP-…; gắn MST trước khi nhận quyền"
@@ -170,6 +172,7 @@ function CreateForm({ onCreated }: { onCreated: (id: string) => void }) {
           created_by: by,
           mst: mst.trim() || undefined,
           agreement_ref: agreement.trim() || undefined,
+          manual_reason: by === "mkg" ? reason.trim() : undefined,
         },
         idem,
       );
@@ -229,12 +232,29 @@ function CreateForm({ onCreated }: { onCreated: (id: string) => void }) {
             aria-label="Thỏa thuận HTX"
           />
         </label>
+        {by === "mkg" && (
+          <label className="field">
+            <span>Lý do lập tay thay MKG (bắt buộc, ghi vào sổ neo)</span>
+            <input
+              value={reason}
+              onChange={(e) => setReason(e.target.value)}
+              required
+              minLength={10}
+              maxLength={500}
+              aria-label="Lý do lập tay thay MKG"
+              aria-describedby="reason-hint"
+            />
+            <small id="reason-hint">
+              MKG tự lập HTX tạm qua tài khoản dịch vụ. Chỉ lập tay ở đây khi cần, kèm lý do.
+            </small>
+          </label>
+        )}
       </div>
       <div>
         <button
           type="submit"
           className="btn btn-primary"
-          disabled={busy || org.trim() === ""}
+          disabled={busy || org.trim() === "" || reasonMissing}
         >
           Lập HTX tạm
         </button>

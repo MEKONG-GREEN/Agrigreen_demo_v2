@@ -773,9 +773,10 @@ paths:
                           properties:
                             lat: {type: string}
                             lon: {type: string}
-                created_by: {type: string, enum: [kn, mkg], description: "mkg cần platform_admin"}
+                created_by: {type: string, enum: [kn, mkg], description: "mkg cần platform_admin và manual_reason (thao tác tay; MKG tự lập qua tài khoản dịch vụ mkg_anchor_sync, #329)"}
                 mst: {type: string, description: "Mã số thuế (10 số hoặc 10 + 3 số chi nhánh; khoảng trắng/gạch được bỏ). Vắng = mã tạm"}
                 agreement_ref: {type: string, minLength: 3, maxLength: 200, description: "Thỏa thuận HTX — basis_ref của share_grant cho Khuyến nông"}
+                manual_reason: {type: string, minLength: 10, maxLength: 500, description: "Bắt buộc khi created_by = mkg: lý do quản trị lập tay thay MKG — ghi vào details của dòng sổ provisional_created (nhật ký thao tác tay, #329)"}
       responses:
         "200": {description: Gọi lặp cùng Idempotency-Key, content: {application/json: {schema: {$ref: "#/components/schemas/HTXAnchor"}}}}
         "201": {description: Đã lập, content: {application/json: {schema: {$ref: "#/components/schemas/HTXAnchor"}}}}

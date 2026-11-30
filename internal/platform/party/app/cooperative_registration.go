@@ -13,10 +13,11 @@ import (
 
 // RegisterCooperative là đường nội bộ cho D2; POST tổ chức chung không tạo HTX.
 // Khóa ổn định giữ cơ chế hoàn tất hồ sơ hai bước khi gửi lại (coop.go).
-// Tài khoản dịch vụ bộ nối App KN (port.RoleAnchorSync, #316) chỉ tạo được Nút HTX không kèm người đại diện, trong phạm vi
-// org_ref của token — kiểm như CreateOrg nhưng không qua vai quản trị nên không mở API sổ tổ chức nào khác.
+// Tài khoản dịch vụ bộ nối App KN (port.RoleAnchorSync, #316) và MKG (port.RoleMKGAnchorSync, #329) chỉ tạo được Nút HTX
+// không kèm người đại diện — kiểm như CreateOrg nhưng không qua vai quản trị nên không mở API sổ tổ chức nào khác. Phạm vi:
+// App KN trong org_ref của token; MKG cả tenant (như Nút MKG, scopeFor), không gắn Nút.
 func (r *Registry) RegisterCooperative(ctx context.Context, in port.CooperativeRegistration) (uuid.UUID, error) {
-	p, err := authz.Require(ctx, append([]string{port.RoleAnchorSync}, orgNodeRoles...)...)
+	p, err := authz.Require(ctx, append([]string{port.RoleAnchorSync, port.RoleMKGAnchorSync}, orgNodeRoles...)...)
 	if err != nil {
 		return uuid.Nil, err
 	}
@@ -32,7 +33,13 @@ func (r *Registry) RegisterCooperative(ctx context.Context, in port.CooperativeR
 	if in.Representative != nil {
 		req.Representative = &Representative{FullName: in.Representative.FullName, Phone: in.Representative.Phone}
 	}
-	out, err := r.createOrg(ctx, p, req, func(unit string) error { return r.requireWriteScope(ctx, p, unit) })
+	tenantWide := p.Has(port.RoleMKGAnchorSync) && !p.Has(port.RoleAnchorSync) && !slices.ContainsFunc(orgNodeRoles, p.Has)
+	out, err := r.createOrg(ctx, p, req, func(unit string) error {
+		if tenantWide {
+			return nil
+		}
+		return r.requireWriteScope(ctx, p, unit)
+	})
 	return out.Org.Ref, err
 }
 

@@ -147,6 +147,9 @@ export const htxAnchorRoutes: Route[] = [
         );
       if (by === "mkg" ? !hasRole(persona, "platform_admin") : !reader(persona))
         return problem(403, "forbidden", "Forbidden");
+      const reason = typeof b.manual_reason === "string" ? b.manual_reason.trim() : "";
+      if (by === "mkg" && ([...reason].length < 10 || [...reason].length > 500))
+        return problem(422, "validation_failed", "Lập HTX tạm thay MKG cần lý do thao tác tay 10–500 ký tự");
       const fresh = b.new_cooperative as Record<string, unknown> | undefined;
       if (fresh && b.org_ref) return problem(422, "validation_failed", "Chỉ chọn HTX đã có hoặc HTX mới");
       if (fresh && !hasRole(persona, "platform_admin", "registry_admin")) return problem(403, "forbidden", "Chỉ Admin nền tảng tạo HTX mới");
