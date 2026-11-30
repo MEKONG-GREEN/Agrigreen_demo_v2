@@ -31,6 +31,7 @@ import (
 	"github.com/MEKONG-GREEN/Agrigreen_demo_v2/internal/platform/mechanization"
 	"github.com/MEKONG-GREEN/Agrigreen_demo_v2/internal/platform/metering"
 	"github.com/MEKONG-GREEN/Agrigreen_demo_v2/internal/platform/metrics"
+	metricsport "github.com/MEKONG-GREEN/Agrigreen_demo_v2/internal/platform/metrics/port"
 	"github.com/MEKONG-GREEN/Agrigreen_demo_v2/internal/platform/mrv"
 	"github.com/MEKONG-GREEN/Agrigreen_demo_v2/internal/platform/notify"
 	"github.com/MEKONG-GREEN/Agrigreen_demo_v2/internal/platform/party"
@@ -415,6 +416,8 @@ func Build(ctx context.Context, open PoolOpener, clk clock.Clock, ext External) 
 	// pf/metrics (G3; cap/analytics): chỉ số có lịch sử + nhật ký lớp GIS. W6.3 (R-DB-10): nguồn chỉ số và hình
 	// học as-of đọc view công bố pf_<module>_pub bằng vai r_metrics — không còn nối port.Source của module chủ;
 	// truy vấn phân tích chạy trên bản sao chỉ đọc khi có (AG_DB_REPLICA_URL → ext.Replica), không thì primary.
+	// NDC-CORE-DECOUPLE (#322): sổ thửa và ranh giới thửa/HTX là dữ liệu hệ HTX — hệ HTX cài cổng chỉ số và hình học
+	// trên view nó công bố (pf_cooperative_pub, pool của hệ HTX); lõi không đọc view hay bảng của hệ HTX.
 	var replica *pgxpool.Pool
 	if ext.Replica != nil {
 		if replica, err = ext.Replica(ctx, login); err != nil {
@@ -422,7 +425,9 @@ func Build(ctx context.Context, open PoolOpener, clk clock.Clock, ext External) 
 		}
 		pools = append(pools, replica)
 	}
-	mdeps := metrics.Deps{Scope: pty.ScopeResolver()}
+	plotMetrics := coop.PlotMetrics()
+	mdeps := metrics.Deps{Scope: pty.ScopeResolver(), Sources: map[string]metricsport.Source{"pf/geo": plotMetrics},
+		SystemGeometry: plotMetrics}
 	if replica != nil {
 		mdeps.Replica = replica
 	}

@@ -1,7 +1,7 @@
 package ingest
 
 // Tổng kiểm theo NGÀY của luồng song phương (R-INT-10, ADR-0033 §4, ADR-0034; W5.7) — từ W5.6 trên SỔ SONG PHƯƠNG
-// THẬT (pf_coop.bilateral_record qua port.BilateralLedger), không còn trên sổ đệm ingest_staging. Hình phản hồi giữ
+// THẬT (qua port.BilateralLedger do hệ HTX cài), không còn trên sổ đệm ingest_staging. Hình phản hồi giữ
 // nguyên (integration.BilateralDayAlgorithm = "bilateral_day.v1").
 //
 // Ngày = ngày nghiệp vụ (giờ Việt Nam) của recorded_at mà sổ song phương ghi — cùng giá trị recorded_at của mục feed

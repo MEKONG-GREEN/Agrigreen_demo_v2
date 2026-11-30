@@ -11,6 +11,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"maps"
 	"strings"
 	"time"
 
@@ -25,7 +26,7 @@ import (
 
 // PubSourceModules là các module chủ dữ liệu có nguồn chỉ số trên view _pub (Definition.SourceModule). PA1 (#314):
 // không còn nguồn của Khuyến nông (pf/extension) — metrics không đọc view công bố nào của KN.
-var PubSourceModules = []string{"pf/cropcycle", "pf/geo", "pf/mechanization"}
+var PubSourceModules = []string{"pf/cropcycle", "pf/mechanization"}
 
 // PubSource là port.Source + port.ScopeLister trên view _pub của một module chủ dữ liệu; AsOfAt tính với mốc
 // recorded_at tường minh (kiểm thử "bản ghi ghi nhận muộn bị loại").
@@ -49,8 +50,6 @@ func (s *Service) PubSource(module string) PubSource {
 	switch module {
 	case "pf/cropcycle":
 		return ccPub{s}
-	case "pf/geo":
-		return geoPub{s}
 	case "pf/mechanization":
 		return mechPub{s}
 	}
@@ -207,76 +206,37 @@ func (p ccPub) Scopes(ctx context.Context, key port.Key, d clock.Date, tid uuid.
 }
 
 // ---------------------------------------------------------------------------
-// pf/geo — geo.plots_digitised; hình học as-of cho phát lại lớp GIS (port.GeometryResolver)
+// pf/geo — hình học as-of cho phát lại lớp GIS (port.GeometryResolver). NDC-CORE-DECOUPLE (#322): sổ thửa
+// (geo.plots_digitised) và ranh giới thửa/HTX là dữ liệu hệ HTX — nguồn do hệ HTX cài, gốc lắp ráp nối (Deps).
 // ---------------------------------------------------------------------------
 
-const keyPlotsDigitised port.Key = "geo.plots_digitised"
+// geometryKinds: loại dòng nguồn có hình học trong pf_geo_pub.v1_layer_geometry (chỉ hình học của lõi).
+var geometryKinds = map[string]bool{"facility_event": true}
 
-type geoPub struct{ s *Service }
-
-func (p geoPub) AsOf(ctx context.Context, key port.Key, d clock.Date, sc port.Scope) (port.Value, error) {
-	return asOfClosed(p.s, ctx, key, d, sc, p.AsOfAt)
+// PubGeometry là port.GeometryResolver trên pf_geo_pub.v1_layer_geometry (tenant lấy từ context), cộng hình học
+// của hệ chủ dữ liệu qua System (gốc lắp ráp nối — hệ HTX: plot_boundary, cooperative_boundary). Dòng sổ bất biến
+// nên đọc trên primary (không cần mốc cutoff).
+type PubGeometry struct {
+	S      *Service
+	System port.GeometryResolver
 }
-
-func (p geoPub) AsOfAt(ctx context.Context, key port.Key, d clock.Date, cutoff time.Time, sc port.Scope) (port.Value, error) {
-	v := newValue(ctx, key, d, cutoff, sc)
-	if key != keyPlotsDigitised {
-		return v, port.ErrUnknownMetric
-	}
-	err := p.s.pubRead(ctx, sc.TenantID, cutoff, func(tx pgx.Tx) error {
-		var n int64
-		var wmID *uuid.UUID
-		var wmAt *time.Time
-		if err := tx.QueryRow(ctx, `WITH ev AS (
-		    SELECT DISTINCT ON (plot_ref) plot_ref, id, recorded_at, status, commune_code
-		    FROM pf_geo_pub.v1_plot_event WHERE recorded_at < $1 ORDER BY plot_ref, seq DESC),
-		  b AS (SELECT DISTINCT plot_ref FROM pf_geo_pub.v1_plot_boundary WHERE recorded_at < $1 AND became_current)
-		  SELECT count(*), (array_agg(ev.id ORDER BY ev.recorded_at DESC, ev.id DESC))[1], max(ev.recorded_at)
-		  FROM ev JOIN b ON b.plot_ref = ev.plot_ref
-		  WHERE ev.status <> 'retired' AND ($2::text[] IS NULL OR ev.commune_code = ANY($2))`, cutoff.UTC(), unitsOf(sc)).Scan(&n, &wmID, &wmAt); err != nil {
-			return err
-		}
-		v.Value = decimal.NewFromInt(n)
-		setWatermark(&v, wmID, wmAt)
-		return nil
-	})
-	return v, err
-}
-
-// Scopes: toàn tenant + từng xã có thửa.
-func (p geoPub) Scopes(ctx context.Context, _ port.Key, d clock.Date, tid uuid.UUID) ([]port.Scope, error) {
-	out := []port.Scope{{TenantID: tid}}
-	cutoff := port.Cutoff(d)
-	err := p.s.pubRead(ctx, tid, cutoff, func(tx pgx.Tx) error {
-		rows, err := tx.Query(ctx, `SELECT DISTINCT commune_code FROM pf_geo_pub.v1_plot_event WHERE recorded_at < $1 ORDER BY 1`, cutoff.UTC())
-		if err != nil {
-			return err
-		}
-		codes, err := pgx.CollectRows(rows, pgx.RowTo[string])
-		for _, c := range codes {
-			out = append(out, port.Scope{TenantID: tid, Units: []string{c}})
-		}
-		return err
-	})
-	return out, err
-}
-
-// geometryKinds: loại dòng nguồn có hình học trong pf_geo_pub.v1_layer_geometry.
-var geometryKinds = map[string]bool{"plot_boundary": true, "cooperative_boundary": true, "facility_event": true}
-
-// PubGeometry là port.GeometryResolver trên pf_geo_pub.v1_layer_geometry (tenant lấy từ context). Dòng sổ bất
-// biến nên đọc trên primary (không cần mốc cutoff).
-type PubGeometry struct{ S *Service }
 
 // Geometries thực hiện port.GeometryResolver.
 func (g PubGeometry) Geometries(ctx context.Context, refs []port.GeometryRef) (map[port.GeometryRef]json.RawMessage, error) {
+	out := map[port.GeometryRef]json.RawMessage{}
+	if g.System != nil {
+		sys, err := g.System.Geometries(ctx, refs)
+		if err != nil {
+			return nil, err
+		}
+		maps.Copy(out, sys)
+	}
 	byKind := map[string][]string{}
 	for _, r := range refs {
 		if geometryKinds[r.Kind] {
 			byKind[r.Kind] = append(byKind[r.Kind], r.ID.String())
 		}
 	}
-	out := map[port.GeometryRef]json.RawMessage{}
 	if len(byKind) == 0 {
 		return out, nil
 	}

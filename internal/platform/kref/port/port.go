@@ -98,7 +98,7 @@ const (
 type ShareScopeRow struct {
 	Viewer      uuid.UUID
 	Purpose     string
-	ModuleTable string // khóa '<schema>.<share>', vd pf_coop.household
+	ModuleTable string // khóa '<schema>.<share>', vd pf_mechanization.machine
 	Node        uuid.UUID
 	Grant       uuid.UUID
 	ValidFrom   time.Time

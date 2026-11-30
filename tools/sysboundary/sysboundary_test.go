@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -31,7 +32,10 @@ migrations_root: migrations
 	"internal/kn/price/module.yaml":               "name: kn/price\nowns_schema: [pf_price]\n",
 	// View lõi tạo trên bảng lõi, rồi bảng bị chuyển sang schema HTX (W3.3) → view lõi đọc dữ liệu HTX.
 	"migrations/pf/000001_pf_geo_x.up.sql": "CREATE VIEW pf_geo_pub.v1_plot AS SELECT * FROM pf_geo.plot;\n" +
-		"CREATE OR REPLACE VIEW pf_geo_pub.v1_road AS SELECT * FROM pf_geo.road;\n",
+		"CREATE OR REPLACE VIEW pf_geo_pub.v1_road AS SELECT * FROM pf_geo.road;\n" +
+		"CREATE VIEW pf_geo_pub.v1_moved AS SELECT * FROM pf_geo.plot;\n",
+	// #322: view lõi đang đọc bảng HTX chuyển nguyên sang schema HTX (ALTER TABLE áp cho view) → hệ HTX công bố, hết cạnh.
+	"migrations/pf/000004_pf_cooperative_pub_y.up.sql": "ALTER TABLE pf_geo_pub.v1_moved SET SCHEMA pf_cooperative_pub;\n",
 	// View MKG trên bảng MKG (sau bị chuyển); view tạm rồi xóa không tính; chú thích không tính.
 	"migrations/pf/000002_pf_cropcycle_x.up.sql": "-- SELECT * FROM pf_coop.plot\n" +
 		"CREATE VIEW pf_cropcycle_pub.v1_event AS\n  SELECT * FROM pf_cropcycle.event;\n" +
@@ -298,5 +302,43 @@ func TestRepoMatchesBaseline(t *testing.T) {
 	var out bytes.Buffer
 	if rc := run(&out, root, "tools/sysboundary/boundary.yaml", "tools/sysboundary/baseline.yaml", "", false, false); rc != 0 {
 		t.Fatalf("rc=%d\n%s", rc, out.String())
+	}
+}
+
+// NDC-CORE-DECOUPLE (#322): mã lõi (hệ core của boundary.yaml và internal/shared), không phải kiểm thử, không nhắc
+// bảng của hệ HTX "pf_coop." — kể cả chú thích (quy tắc sql chỉ xét chuỗi). Lõi đọc dữ liệu HTX qua cổng do hệ HTX
+// cài hoặc hợp đồng _pub hệ HTX công bố.
+func TestCoreCodeNoHTXTables(t *testing.T) {
+	root, err := filepath.Abs("../..")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := LoadConfig(filepath.Join(root, "tools/sysboundary/boundary.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var bad []string
+	for _, dir := range append(slices.Clone(cfg.Systems[Core]), "internal/shared") {
+		err := filepath.WalkDir(filepath.Join(root, filepath.FromSlash(dir)), func(p string, d os.DirEntry, err error) error {
+			if err != nil || d.IsDir() || !strings.HasSuffix(p, ".go") || strings.HasSuffix(p, "_test.go") {
+				return err
+			}
+			src, err := os.ReadFile(p) //nolint:gosec // tệp trong repo
+			if err != nil {
+				return err
+			}
+			for i, line := range strings.Split(string(src), "\n") {
+				if strings.Contains(line, "pf_coop.") {
+					bad = append(bad, fmt.Sprintf("%s:%d", rel(root, p), i+1))
+				}
+			}
+			return nil
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	if len(bad) > 0 {
+		t.Fatalf("mã lõi nhắc bảng hệ HTX pf_coop.: %v", bad)
 	}
 }

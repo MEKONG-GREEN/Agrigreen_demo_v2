@@ -48,7 +48,7 @@ var rePurpose = regexp.MustCompile(`^[a-z][a-z0-9-]{0,39}(\.[a-z][a-z0-9-]{0,39}
 var ErrLogUnavailable = problem.New(http.StatusServiceUnavailable, "share.read_log_unavailable",
 	"Không ghi được nhật ký đọc dữ liệu chia sẻ — thử lại sau")
 
-// Read là số bản ghi một yêu cầu đã đọc qua cấp phép ở một bảng (khóa share_scope, vd pf_coop.plot) của một
+// Read là số bản ghi một yêu cầu đã đọc qua cấp phép ở một bảng (khóa share_scope, vd pf_mechanization.machine) của một
 // đơn vị chủ.
 type Read struct {
 	ModuleTable string    `json:"module_table"`

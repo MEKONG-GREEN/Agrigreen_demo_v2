@@ -16,6 +16,9 @@ package port
 //ag:pubview pf_cooperative_pub.shared_profiles v1
 //ag:pubview pf_cooperative_pub.shared_plot_totals v1
 //ag:pubview pf_cooperative_pub.shared_open_seasons v1
+//ag:pubview pf_cooperative_pub.plot_event v1
+//ag:pubview pf_cooperative_pub.plot_boundary v1
+//ag:pubview pf_cooperative_pub.boundary_geometry v1
 //ag:readpubview pf_party_pub.htx_anchor_aliases v1
 const PubSchema = "pf_cooperative_pub"
 
@@ -27,3 +30,10 @@ const PubSchema = "pf_cooperative_pub"
 //ag:readpubview pf_cooperative_pub.shared_profiles v1
 //ag:readpubview pf_cooperative_pub.shared_plot_totals v1
 //ag:readpubview pf_cooperative_pub.shared_open_seasons v1
+
+// Hệ HTX tự đọc sổ thửa và hình học mình công bố để cài cổng chỉ số metricsport.Source/GeometryResolver cho pf/metrics
+// (NDC-CORE-DECOUPLE #322, plot/app/metrics.go): lõi không đọc view hay bảng của hệ HTX. plot_event/v1, plot_boundary/v1
+// trước là pf_geo_pub.* (W6.3, bám OID bảng pf_coop từ W3.3), chuyển nguyên sang đây.
+//ag:readpubview pf_cooperative_pub.plot_event v1
+//ag:readpubview pf_cooperative_pub.plot_boundary v1
+//ag:readpubview pf_cooperative_pub.boundary_geometry v1

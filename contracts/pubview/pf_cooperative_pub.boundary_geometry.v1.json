@@ -1,0 +1,46 @@
+{
+  "view": "pf_cooperative_pub.v1_boundary_geometry",
+  "directive": "pf_cooperative_pub.boundary_geometry/v1",
+  "owner": "pf/cooperative",
+  "status": "published",
+  "package": "NDC-CORE-DECOUPLE (#322)",
+  "migration": "pf 20261130141504",
+  "consumers": [
+    "pf/metrics: geo.plots_digitised and GIS layer replay geometry through metricsport.Source/GeometryResolver implemented by pf/cooperative (r_cooperative via r_cooperative_pub), wired by the assembly root (#322)"
+  ],
+  "purpose": "GeoJSON (7 decimals) of HTX plot and cooperative boundary ledger rows by immutable row id, for GIS layer replay. The two HTX kinds formerly in pf_geo_pub.v1_layer_geometry.",
+  "grain": "boundary ledger row",
+  "key": [
+    "tenant_id",
+    "kind",
+    "id"
+  ],
+  "closed_rule": "Ledger rows are immutable; geometry by row id is as-of by construction.",
+  "personal_data": false,
+  "columns": [
+    {
+      "name": "tenant_id",
+      "type": "uuid",
+      "nullable": false,
+      "description": "tenant id"
+    },
+    {
+      "name": "kind",
+      "type": "text",
+      "nullable": false,
+      "description": "plot_boundary | cooperative_boundary"
+    },
+    {
+      "name": "id",
+      "type": "uuid",
+      "nullable": false,
+      "description": "ledger row id"
+    },
+    {
+      "name": "geojson",
+      "type": "text",
+      "nullable": false,
+      "description": "ST_AsGeoJSON(geom, 7)"
+    }
+  ]
+}

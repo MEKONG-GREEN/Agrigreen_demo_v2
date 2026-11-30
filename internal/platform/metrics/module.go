@@ -11,6 +11,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"maps"
 	"time"
 
 	"github.com/gin-gonic/gin"
@@ -35,13 +36,18 @@ const DBRole = port.DBRole
 
 // Deps là phụ thuộc của module.
 type Deps struct {
-	// Sources: nguồn chỉ số theo module chủ dữ liệu ("pf/mechanization", "pf/cropcycle", "pf/geo"). Nil → nguồn
-	// trên view công bố _pub (R-DB-10, W6.3): module đọc pf_<module>_pub.v<N>_* bằng vai của chính nó
-	// (r_metrics ∈ r_<module>_pub), không đọc bảng nội bộ, không qua port của module chủ.
+	// Sources: nguồn chỉ số theo source_module của định nghĩa ("pf/mechanization", "pf/cropcycle", "pf/geo"), ghi đè
+	// nguồn mặc định. Mặc định: nguồn trên view công bố _pub (R-DB-10, W6.3) — module đọc pf_<module>_pub.v<N>_*
+	// bằng vai của chính nó (r_metrics ∈ r_<module>_pub), không đọc bảng nội bộ. Dữ liệu của hệ nghiệp vụ (vd hệ HTX:
+	// "pf/geo" của geo.plots_digitised — source_module đã ghim) do hệ đó cài cổng, gốc lắp ráp nối (NDC-CORE-DECOUPLE
+	// #322): lõi không đọc view hay bảng của hệ.
 	Sources map[string]port.Source
 	Scope   partyport.ScopeResolver
-	// Geometry: hình học as-of cho phát lại lớp GIS. Nil → pf_geo_pub.v1_layer_geometry (W6.3).
+	// Geometry: hình học as-of cho phát lại lớp GIS (thay toàn bộ — kiểm thử). Nil → pf_geo_pub.v1_layer_geometry
+	// (W6.3, hình học của lõi) cộng SystemGeometry.
 	Geometry port.GeometryResolver
+	// SystemGeometry: hình học của hệ chủ dữ liệu (gốc lắp ráp nối — hệ HTX: ranh giới thửa/HTX, #322).
+	SystemGeometry port.GeometryResolver
 	// Replica: pool vai đăng nhập đơn vị trên bản sao chỉ đọc (AG_DB_REPLICA_URL) cho truy vấn phân tích; nil →
 	// primary. Được bọc db.ForModule như pool chính.
 	Replica tenant.Beginner
@@ -63,13 +69,12 @@ var catalog = func() *domain.Catalog {
 // New tạo module với pool của vai metrics_app (nil ở worker khi chỉ chạy consumer).
 func New(db tenant.Beginner, clk clock.Clock, deps Deps) *Module {
 	db = forModule(db)
-	svc := &app.Service{DB: db, Replica: forModule(deps.Replica), Clock: clk, Catalog: catalog, Sources: deps.Sources,
+	svc := &app.Service{DB: db, Replica: forModule(deps.Replica), Clock: clk, Catalog: catalog,
 		Scope: deps.Scope, Geometry: deps.Geometry, Log: deps.Log}
-	if svc.Sources == nil {
-		svc.Sources = svc.PubSources()
-	}
+	svc.Sources = svc.PubSources()
+	maps.Copy(svc.Sources, deps.Sources)
 	if svc.Geometry == nil {
-		svc.Geometry = app.PubGeometry{S: svc}
+		svc.Geometry = app.PubGeometry{S: svc, System: deps.SystemGeometry}
 	}
 	return &Module{svc: svc}
 }

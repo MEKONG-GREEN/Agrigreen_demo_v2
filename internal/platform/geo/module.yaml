@@ -22,10 +22,7 @@ provides:
     - PlotGeometry
   events: [pf.geo.facility.recorded/v1]
   internal_events: []
-  publications:
-    - pf_geo_pub.layer_geometry/v1
-    - pf_geo_pub.plot_boundary/v1
-    - pf_geo_pub.plot_event/v1
+  publications: [pf_geo_pub.layer_geometry/v1]
   data_products: []
 consumes:
   events: []

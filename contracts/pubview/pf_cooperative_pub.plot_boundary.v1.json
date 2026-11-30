@@ -1,0 +1,51 @@
+{
+  "view": "pf_cooperative_pub.v1_plot_boundary",
+  "directive": "pf_cooperative_pub.plot_boundary/v1",
+  "owner": "pf/cooperative",
+  "status": "published",
+  "package": "NDC-CORE-DECOUPLE (#322)",
+  "migration": "pf 20261130141504 (view of pf 000124 moved from pf_geo_pub)",
+  "consumers": [
+    "pf/metrics: geo.plots_digitised and GIS layer replay geometry through metricsport.Source/GeometryResolver implemented by pf/cooperative (r_cooperative via r_cooperative_pub), wired by the assembly root (#322)"
+  ],
+  "purpose": "Plot boundary versions of the HTX system (append-only), without geometry. Moved unchanged from pf_geo_pub.v1_plot_boundary.",
+  "grain": "plot boundary version",
+  "key": [
+    "tenant_id",
+    "id"
+  ],
+  "closed_rule": "Ledger rows are immutable; readers take rows with recorded_at < Cutoff(D).",
+  "personal_data": false,
+  "columns": [
+    {
+      "name": "tenant_id",
+      "type": "uuid",
+      "nullable": false,
+      "description": "tenant id"
+    },
+    {
+      "name": "id",
+      "type": "uuid",
+      "nullable": false,
+      "description": "boundary version id (UUIDv7)"
+    },
+    {
+      "name": "plot_ref",
+      "type": "uuid",
+      "nullable": false,
+      "description": "plot ref"
+    },
+    {
+      "name": "recorded_at",
+      "type": "timestamp with time zone",
+      "nullable": false,
+      "description": "time the version was recorded"
+    },
+    {
+      "name": "became_current",
+      "type": "boolean",
+      "nullable": false,
+      "description": "version became the current boundary"
+    }
+  ]
+}

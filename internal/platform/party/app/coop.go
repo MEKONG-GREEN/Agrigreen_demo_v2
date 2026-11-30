@@ -1,6 +1,6 @@
 package app
 
-// HTX = Nút kind=cooperative (pf_party, sổ org_event) + hồ sơ ở pf/cooperative (pf_coop.cooperative, W3.3). pf/party
+// HTX = Nút kind=cooperative (pf_party, sổ org_event) + hồ sơ ở hệ HTX pf/cooperative (W3.3). pf/party
 // giữ các màn HTX hướng Nút và ghép hồ sơ qua partyport.CoopProfiles (gốc lắp ráp nối) — không JOIN chéo schema,
 // không giao dịch nào chạy qua hai vai DB.
 //

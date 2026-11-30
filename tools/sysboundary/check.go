@@ -288,6 +288,10 @@ func (c *checker) scanMigrations() error {
 				delete(c.views, m[3])
 			default:
 				from, to := m[4]+"."+m[5], m[6]+"."+m[5]
+				if set, ok := c.views[from]; ok { // ALTER TABLE áp cả cho view: chính view chuyển schema (#322)
+					delete(c.views, from)
+					c.views[to] = set
+				}
 				for _, set := range c.views {
 					if set[from] {
 						delete(set, from)

@@ -19,7 +19,8 @@ const MetricPlotsDigitised metricsport.Key = "geo.plots_digitised"
 
 // MetricsSource thực hiện metrics/port.Source (+ ScopeLister) trên sổ plot_event và
 // plot_boundary (recorded_at < Cutoff(D)), phạm vi theo xã; và metrics/port.GeometryResolver
-// (hình học GeoJSON theo id dòng sổ bất biến — tra as-of cho phát lại lớp GIS).
+// (hình học GeoJSON theo id dòng sổ bất biến — tra as-of cho phát lại lớp GIS). Đọc CHỈ view hệ HTX
+// công bố (pf_cooperative_pub, port/pub.go) — gốc lắp ráp nối làm nguồn của pf/metrics (NDC-CORE-DECOUPLE #322).
 type MetricsSource struct{ Svc *Service }
 
 // AsOf thực hiện metrics/port.Source.
@@ -49,8 +50,8 @@ func (m MetricsSource) AsOfAt(ctx context.Context, key metricsport.Key, d clock.
 		var wmAt *time.Time
 		if err := tx.QueryRow(ctx, `WITH ev AS (
 		    SELECT DISTINCT ON (plot_ref) plot_ref, id, recorded_at, status, commune_code
-		    FROM pf_coop.plot_event WHERE recorded_at < $1 ORDER BY plot_ref, seq DESC),
-		  b AS (SELECT DISTINCT plot_ref FROM pf_coop.plot_boundary WHERE recorded_at < $1 AND became_current)
+		    FROM pf_cooperative_pub.v1_plot_event WHERE recorded_at < $1 ORDER BY plot_ref, seq DESC),
+		  b AS (SELECT DISTINCT plot_ref FROM pf_cooperative_pub.v1_plot_boundary WHERE recorded_at < $1 AND became_current)
 		  SELECT count(*), (array_agg(ev.id ORDER BY ev.recorded_at DESC, ev.id DESC))[1], max(ev.recorded_at)
 		  FROM ev JOIN b ON b.plot_ref = ev.plot_ref
 		  WHERE ev.status <> 'retired' AND ($2::text[] IS NULL OR ev.commune_code = ANY($2))`, cutoff.UTC(), units).Scan(&n, &wmID, &wmAt); err != nil {
@@ -72,7 +73,7 @@ func (m MetricsSource) AsOfAt(ctx context.Context, key metricsport.Key, d clock.
 func (m MetricsSource) Scopes(ctx context.Context, _ metricsport.Key, d clock.Date, tid uuid.UUID) ([]metricsport.Scope, error) {
 	out := []metricsport.Scope{{TenantID: tid}}
 	err := tenant.WithTenantTxOptions(ctx, m.Svc.DB, tid, pgx.TxOptions{AccessMode: pgx.ReadOnly}, func(tx pgx.Tx) error {
-		rows, err := tx.Query(ctx, `SELECT DISTINCT commune_code FROM pf_coop.plot_event WHERE recorded_at < $1 ORDER BY 1`, metricsport.Cutoff(d).UTC())
+		rows, err := tx.Query(ctx, `SELECT DISTINCT commune_code FROM pf_cooperative_pub.v1_plot_event WHERE recorded_at < $1 ORDER BY 1`, metricsport.Cutoff(d).UTC())
 		if err != nil {
 			return err
 		}
@@ -85,18 +86,15 @@ func (m MetricsSource) Scopes(ctx context.Context, _ metricsport.Key, d clock.Da
 	return out, err
 }
 
-// geometryTables: loại hình học (metricsport.GeometryRef.Kind) → sổ của module. facility_event do pf/geo phân
-// giải (geo.Module.LayerGeometry) — gốc lắp ráp gộp.
-var geometryTables = map[string]string{
-	"plot_boundary":        "pf_coop.plot_boundary",
-	"cooperative_boundary": "pf_coop.cooperative_boundary",
-}
+// geometryKinds: loại hình học (metricsport.GeometryRef.Kind) trong pf_cooperative_pub.v1_boundary_geometry.
+// facility_event là hình học của lõi (pf_geo_pub.v1_layer_geometry, pf/metrics tự đọc).
+var geometryKinds = map[string]bool{"plot_boundary": true, "cooperative_boundary": true}
 
 // Geometries thực hiện metrics/port.GeometryResolver. Tenant lấy từ context.
 func (m MetricsSource) Geometries(ctx context.Context, refs []metricsport.GeometryRef) (map[metricsport.GeometryRef]json.RawMessage, error) {
 	byKind := map[string][]string{}
 	for _, r := range refs {
-		if _, ok := geometryTables[r.Kind]; ok {
+		if geometryKinds[r.Kind] {
 			byKind[r.Kind] = append(byKind[r.Kind], r.ID.String())
 		}
 	}
@@ -106,7 +104,7 @@ func (m MetricsSource) Geometries(ctx context.Context, refs []metricsport.Geomet
 	}
 	err := tenant.FromCtxTx(ctx, m.Svc.DB, func(tx pgx.Tx) error {
 		for kind, ids := range byKind {
-			rows, err := tx.Query(ctx, `SELECT id, ST_AsGeoJSON(geom, 7) FROM `+geometryTables[kind]+` WHERE id = ANY($1::uuid[]) AND geom IS NOT NULL`, ids)
+			rows, err := tx.Query(ctx, `SELECT id, geojson FROM pf_cooperative_pub.v1_boundary_geometry WHERE kind = $1 AND id = ANY($2::uuid[])`, kind, ids)
 			if err != nil {
 				return err
 			}

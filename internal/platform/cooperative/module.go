@@ -248,6 +248,10 @@ func (m *Module) MapLayers() geoport.MapLayers { return plothttp.MapLayers{Svc: 
 // ReportData cho pf/reports (qua gốc lắp ráp): báo cáo sản lượng HTX (HTX US-DASH-02, US-DASH-03).
 func (m *Module) ReportData() cropcyclesrc.ReportData { return seasonapp.ReportData{Svc: m.season} }
 
+// PlotMetrics cho pf/metrics (qua gốc lắp ráp, NDC-CORE-DECOUPLE #322): chỉ số geo.plots_digitised và hình học ranh
+// giới thửa/HTX as-of, đọc view hệ HTX công bố (pf_cooperative_pub) — lõi không đọc dữ liệu của hệ HTX.
+func (m *Module) PlotMetrics() plotapp.MetricsSource { return plotapp.MetricsSource{Svc: m.plot} }
+
 // SyncSources là chiều xuống của module cho pf/sync: sop_version, season, farm_log, plot, support_request (#313).
 func (m *Module) SyncSources() []syncport.Source {
 	return []syncport.Source{seasonapp.SyncSource{Svc: m.season}, plotapp.SyncSource{Svc: m.plot},

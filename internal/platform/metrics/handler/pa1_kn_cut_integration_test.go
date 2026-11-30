@@ -9,8 +9,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/shopspring/decimal"
+
 	"github.com/MEKONG-GREEN/Agrigreen_demo_v2/internal/platform/metrics"
 	"github.com/MEKONG-GREEN/Agrigreen_demo_v2/internal/platform/metrics/app"
+	"github.com/MEKONG-GREEN/Agrigreen_demo_v2/internal/platform/metrics/port"
 	"github.com/MEKONG-GREEN/Agrigreen_demo_v2/internal/shared/clock"
 	"github.com/MEKONG-GREEN/Agrigreen_demo_v2/internal/shared/dbadmin"
 	"github.com/MEKONG-GREEN/Agrigreen_demo_v2/internal/shared/ids"
@@ -59,7 +62,10 @@ func TestPA1NoKNPubViewReferences(t *testing.T) {
 // PA1 (#314): pf/metrics nối nguồn thật trên view _pub (như gốc lắp ráp) chạy xanh khi view KN trống: không có nguồn
 // hay định nghĩa nào của KN, job ghi sổ một ngày không lỗi, khóa kn.* trả metrics.unknown_metric.
 func TestPA1MetricsRunWithoutKNSources(t *testing.T) {
-	m := metrics.New(pgtest.Get(t).Pool(t, migrations.PF, dbadmin.AppPlatform), clock.System{}, metrics.Deps{})
+	// NDC-CORE-DECOUPLE (#322): nguồn "pf/geo" (geo.plots_digitised) do hệ HTX cài, gốc lắp ráp nối — ở đây nguồn giả rỗng.
+	geo := &fakeSource{values: map[string]decimal.Decimal{}}
+	m := metrics.New(pgtest.Get(t).Pool(t, migrations.PF, dbadmin.AppPlatform), clock.System{},
+		metrics.Deps{Sources: map[string]port.Source{"pf/geo": geo}})
 	svc := m.Service()
 	for _, k := range knModules {
 		if m.PubSource(k) != nil || svc.Sources[k] != nil {

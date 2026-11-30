@@ -17,6 +17,7 @@ import (
 
 	"github.com/MEKONG-GREEN/Agrigreen_demo_v2/contracts/pubview"
 	"github.com/MEKONG-GREEN/Agrigreen_demo_v2/internal/platform/metrics"
+	"github.com/MEKONG-GREEN/Agrigreen_demo_v2/internal/platform/metrics/port"
 	"github.com/MEKONG-GREEN/Agrigreen_demo_v2/internal/shared/clock"
 	"github.com/MEKONG-GREEN/Agrigreen_demo_v2/internal/shared/dbadmin"
 	"github.com/MEKONG-GREEN/Agrigreen_demo_v2/internal/shared/ids"
@@ -69,7 +70,7 @@ func TestPubViewsDeclaredAndPrivileges_W63(t *testing.T) {
 	// ticket_week của pf/price (pf 000152); PFPUB (ADR-0053): + họ closed_figures/v1 của pf/forms và pf/extension
 	// (pf 20261013150108, 20261013150110). PA1 (#314): pf/metrics không còn ĐỌC view của KN (pf/extension, pf/forms,
 	// pf/price); view và quyền giữ nguyên (không DROP) tới bước gỡ KN.
-	if n := countViews(views); n != 28 { // HTX-DATA-A: +4 published views; #271: + pf_cooperative_pub.v1_plot_export; #313: + view chỉ-để-chép support_request_export của pf/extension; #316: + pf_party_pub.v1_htx_anchor_aliases; #317: + 3 view shared_* của pf/cooperative
+	if n := countViews(views); n != 29 { // HTX-DATA-A: +4 published views; #271: + pf_cooperative_pub.v1_plot_export; #313: + view chỉ-để-chép support_request_export của pf/extension; #316: + pf_party_pub.v1_htx_anchor_aliases; #317: + 3 view shared_* của pf/cooperative; #322: v1_plot_event, v1_plot_boundary chuyển pf_geo_pub → pf_cooperative_pub, + pf_cooperative_pub.v1_boundary_geometry
 		t.Fatalf("số view _pub đã khai: %d", n)
 	}
 	declared := map[string]bool{}
@@ -275,5 +276,22 @@ func TestMetricsReadsOnlyDeclaredPubViews_W63(t *testing.T) {
 	sort.Strings(want)
 	if !slices.Equal(used, want) {
 		t.Errorf("view _pub đã khai nhưng pf/metrics không đọc (hoặc ngược lại): dùng %v, khai %v", used, want)
+	}
+}
+
+// NDC-CORE-DECOUPLE (#322): hình học as-of mặc định = view lõi pf_geo_pub.v1_layer_geometry (chỉ facility_event) cộng
+// hình học của hệ chủ dữ liệu (Deps.SystemGeometry, gốc lắp ráp nối hệ HTX) — lõi không tự đọc ranh giới thửa/HTX.
+func TestPubGeometryJoinsSystemResolver(t *testing.T) {
+	ctx := tenant.WithID(context.Background(), ids.New())
+	plot := port.GeometryRef{Kind: "plot_boundary", ID: ids.New()}
+	hub := port.GeometryRef{Kind: "facility_event", ID: ids.New()}
+	pool := pgtest.Get(t).Pool(t, migrations.PF, dbadmin.AppPlatform)
+	got, err := metrics.New(pool, clock.System{}, metrics.Deps{}).Service().Geometry.Geometries(ctx, []port.GeometryRef{plot, hub})
+	if err != nil || len(got) != 0 {
+		t.Fatalf("không nối hệ: lõi không phân giải ranh giới thửa (tenant lạ, hub không có): %v %v", got, err)
+	}
+	got, err = metrics.New(pool, clock.System{}, metrics.Deps{SystemGeometry: fakeGeom{}}).Service().Geometry.Geometries(ctx, []port.GeometryRef{plot})
+	if err != nil || len(got) != 1 || len(got[plot]) == 0 {
+		t.Fatalf("nối hệ HTX: %v %v", got, err)
 	}
 }

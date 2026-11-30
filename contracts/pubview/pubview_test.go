@@ -13,7 +13,7 @@ func TestContracts_W1110(t *testing.T) {
 		t.Fatal(err)
 	}
 	// W11.10: 3 hợp đồng; PFPUB: + họ closed_figures/v1 (pf_extension_pub, pf_forms_pub).
-	if len(cs) != 17 { // HTX-DATA-A: +4 owned HTX contracts; #271: + pf_cooperative_pub.plot_export/v1; #313: + pf_extension_pub.support_request_export/v1; #316: + pf_party_pub.htx_anchor_aliases/v1; #317: + pf_cooperative_pub.shared_{profiles,plot_totals,open_seasons}/v1
+	if len(cs) != 20 { // HTX-DATA-A: +4 owned HTX contracts; #271: + pf_cooperative_pub.plot_export/v1; #313: + pf_extension_pub.support_request_export/v1; #316: + pf_party_pub.htx_anchor_aliases/v1; #317: + pf_cooperative_pub.shared_{profiles,plot_totals,open_seasons}/v1; #322: + pf_cooperative_pub.{plot_event,plot_boundary,boundary_geometry}/v1
 		t.Fatalf("số hợp đồng view _pub: %d", len(cs))
 	}
 	reg, err := modreg.Load("../..")

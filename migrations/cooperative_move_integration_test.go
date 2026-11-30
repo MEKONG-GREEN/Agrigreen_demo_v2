@@ -200,15 +200,29 @@ func partitionCount(ctx context.Context, t *testing.T, admin *pgxpool.Pool, wher
 var pubViews = []string{"pf_cropcycle_pub.v1_season_event", "pf_cropcycle_pub.v1_harvest_declaration", "pf_geo_pub.v1_plot_event",
 	"pf_geo_pub.v1_plot_boundary", "pf_geo_pub.v1_layer_geometry"}
 
-// pubCounts đếm dòng của từng view công bố theo tenant (RLS áp qua view: chủ view không vượt RLS).
-func pubCounts(ctx context.Context, t *testing.T, pool *pgxpool.Pool, tenants []uuid.UUID) map[string]int64 {
+// pubViewsAtHead: NDC-CORE-DECOUPLE (#322, pf 20261130141504/141505) — view lõi pf_geo_pub.v1_plot_* chuyển nguyên
+// sang pf_cooperative_pub; hai loại hình học HTX của v1_layer_geometry sang pf_cooperative_pub.v1_boundary_geometry
+// (view lõi chỉ còn facility_event). Dòng của view cũ = tổng dòng của các view ở head.
+var pubViewsAtHead = map[string]string{
+	"pf_geo_pub.v1_plot_event":     "pf_cooperative_pub.v1_plot_event",
+	"pf_geo_pub.v1_plot_boundary":  "pf_cooperative_pub.v1_plot_boundary",
+	"pf_geo_pub.v1_layer_geometry": "pf_cooperative_pub.v1_boundary_geometry UNION ALL SELECT id FROM pf_geo_pub.v1_layer_geometry",
+}
+
+// pubCounts đếm dòng của từng view công bố theo tenant (RLS áp qua view: chủ view không vượt RLS); head: đọc theo tên
+// ở head (pubViewsAtHead), khóa kết quả vẫn là tên cũ.
+func pubCounts(ctx context.Context, t *testing.T, pool *pgxpool.Pool, tenants []uuid.UUID, head bool) map[string]int64 {
 	t.Helper()
 	out := map[string]int64{}
 	for _, tid := range tenants {
 		for _, v := range pubViews {
+			src := v
+			if h, ok := pubViewsAtHead[v]; ok && head {
+				src = h
+			}
 			var n int64
 			if err := tenant.WithTenantTx(ctx, pool, tid, func(tx pgx.Tx) error {
-				return tx.QueryRow(ctx, "SELECT count(*) FROM "+v).Scan(&n)
+				return tx.QueryRow(ctx, "SELECT count(*) FROM (SELECT id FROM "+src+") x").Scan(&n)
 			}); err != nil {
 				t.Fatalf("%s: %v", v, err)
 			}
@@ -251,7 +265,7 @@ func TestCooperativeSchemaMoveRehearsal_W33(t *testing.T) {
 		t.Fatal(err)
 	}
 	ledgersBefore := verifyAll(t, pool)
-	pubBefore := pubCounts(ctx, t, pool, tenants)
+	pubBefore := pubCounts(ctx, t, pool, tenants, false)
 
 	start := time.Now()
 	migrateDir(t, dsn, "pf", 0) // 000131–000133 (và mọi migration sau bản trước W3.3)
@@ -277,7 +291,7 @@ func TestCooperativeSchemaMoveRehearsal_W33(t *testing.T) {
 	}
 	ledgersAfter := verifyAll(t, pool) // tên sổ cũ, chuỗi sạch
 	// View công bố W6.3 (pf 000124) trên bảng đã chuyển bám theo OID: cùng số dòng theo tenant, vẫn đọc được.
-	if pubAfter := pubCounts(ctx, t, pool, tenants); !maps.Equal(pubAfter, pubBefore) {
+	if pubAfter := pubCounts(ctx, t, pool, tenants, true); !maps.Equal(pubAfter, pubBefore) {
 		t.Errorf("view _pub: trước %v, sau %v", pubBefore, pubAfter)
 	}
 	// #271: migration chép một lần (pf 20261110013755) ghi thửa sang sổ KN mới — sổ duy nhất được phép xuất hiện thêm.

@@ -75,9 +75,9 @@ func Shared(module, share string) bool {
 
 // ShareTable ánh xạ tên logic "<module>:<share>" của cấp phép intra_platform (pf/party, W4.1) sang khóa
 // module_table của k_ref.share_scope và của chính sách p_share (W4.2): "<schema chính>.<share>", schema chính
-// là schema đầu tiên của owns_schema (vd pf/cooperative:household → pf_coop.household, pf/mechanization:machine
-// → pf_mechanization.machine). Khóa là tên của share, không nhất thiết là một bảng vật lý (pf_coop.season phủ
-// season_current, coop_season_area, yield_summary — docs/design/cooperative.md §7.3). Share không khai → false.
+// là schema đầu tiên của owns_schema (vd pf/mechanization:machine →
+// pf_mechanization.machine). Khóa là tên của share, không nhất thiết là một bảng vật lý (share season của
+// pf/cooperative phủ season_current, coop_season_area, yield_summary — docs/design/cooperative.md §7.3). Share không khai → false.
 func ShareTable(moduleTable string) (string, bool) {
 	module, share, ok := strings.Cut(moduleTable, ":")
 	if !ok || !Shared(module, share) {
