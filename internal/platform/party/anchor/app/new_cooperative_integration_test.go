@@ -40,7 +40,7 @@ func TestCreateWithNewCooperative_ORGUI(t *testing.T) {
 	f := newFx(t)
 	creator := &retryRegistrar{f: f, refs: map[string]uuid.UUID{}, failOnce: true}
 	f.svc.Creator = creator
-	in := CreateInput{CreatedBy: domain.CreatedByMKG, MST: "0312 345-678", IdemKey: ids.New().String(),
+	in := CreateInput{CreatedBy: domain.CreatedByMKG, ManualReason: manualReason, MST: "0312 345-678", IdemKey: ids.New().String(),
 		NewCooperative: &partyport.CooperativeRegistration{Name: "HTX tạo từ Neo", CommuneCode: "30001"}}
 	if _, _, err := f.svc.Create(f.mkg(), in); code(err) != "party.dependency_unavailable" {
 		t.Fatalf("gián đoạn: %v", err)

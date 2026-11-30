@@ -2,7 +2,7 @@ paths:
 # @ag-order: 258
   /v1/connector/htx-anchors:
     get:
-      summary: "Tài khoản dịch vụ App KN hoặc App HTX (kn_anchor_sync | htx_anchor_sync, #316): tra neo HTX theo mã số thuế"
+      summary: "Tài khoản dịch vụ App KN, MKG hoặc App HTX (kn_anchor_sync | mkg_anchor_sync | htx_anchor_sync, #316, #329): tra neo HTX theo mã số thuế"
       description: |
         Sổ định danh HTX ở lõi chung pf/party (ADR-0061 mục 2, bổ sung 30/11). MST nhập có khoảng trắng/gạch được chuẩn hóa.
         Mọi lời gọi ghi vết kiểm toán (pf_party.htx_anchor_connector_call); không ghi được → 503
@@ -18,11 +18,13 @@ paths:
         "422": {description: "cooperative.htx_anchor_mst_malformed", $ref: "#/components/responses/Problem"}
         "503": {$ref: "#/components/responses/Problem"}
     post:
-      summary: "Tài khoản dịch vụ App KN (vai kn_anchor_sync, #316): lập HTX tạm ở lõi — Nút HTX + neo created_by = kn"
+      summary: "Tài khoản dịch vụ App KN hoặc MKG (kn_anchor_sync | mkg_anchor_sync, #316, #329): lập HTX tạm ở lõi — Nút HTX + neo"
       description: |
-        ADR-0061 mục 2 bước 1. created_by luôn là kn. Gọi lại cùng Idempotency-Key → 200 cùng neo, không tạo Nút thứ hai.
-        MST đã có neo → 409 cooperative.htx_anchor_mst_taken kèm existing_anchor_id (App KN gắn vào neo đã có).
-        Nút HTX tạo trong phạm vi org_ref của token; không nhận người đại diện. Mọi lời gọi ghi vết kiểm toán.
+        ADR-0061 mục 2 bước 1. created_by suy từ vai của token: kn_anchor_sync → kn (Nút HTX dưới org_ref = TTKN tỉnh);
+        mkg_anchor_sync → mkg (Nút HTX đứng độc lập, phạm vi cả tenant, không gắn Nút). Token mang cả hai vai → 403.
+        Gọi lại cùng Idempotency-Key → 200 cùng neo, không tạo Nút thứ hai.
+        MST đã có neo → 409 cooperative.htx_anchor_mst_taken kèm existing_anchor_id (bên gọi gắn vào neo đã có).
+        App KN tạo Nút HTX trong phạm vi org_ref của token; không nhận người đại diện. Mọi lời gọi ghi vết kiểm toán.
       operationId: connectorCreateHTXAnchor
       tags: [party]
       parameters:
@@ -81,6 +83,52 @@ paths:
         "409": {$ref: "#/components/responses/Problem"}
         "422": {$ref: "#/components/responses/Problem"}
         "503": {$ref: "#/components/responses/Problem"}
+# @ag-order: 258
+  /v1/connector/geo/plot-imports:
+    post:
+      summary: "Tài khoản dịch vụ App KN hoặc App HTX (kn_plot_import | htx_plot_import, #319): nhập thửa vào lớp hình học dùng chung"
+      description: |
+        ADR-0061 mục 3 (bổ sung 30/11): lớp hình học dùng chung của lõi pf/geo. Nguồn theo vai (kn_plot_import → kn,
+        htx_plot_import → htx). Chỉ nhận cho neo HTX đã nhận quyền: neo lạ → 404 geo.anchor_not_found, chưa nhận quyền →
+        409 geo.anchor_not_claimed. Idempotent theo (nguồn, source_ref): nhập lại cùng neo, cùng hình → status replayed,
+        không tạo dòng; khác hình hoặc neo → từ chối source_ref_conflict. Thửa lỗi bị từ chối kèm lý do (invalid_source_ref,
+        duplicate_in_batch, invalid_area, invalid_geometry, source_ref_conflict), các thửa còn lại vẫn nhập.
+        received = accepted + replayed + rejected (số thửa và tổng diện tích khai báo). Mọi lời gọi ghi biên bản
+        pf_geo.shared_plot_import; không ghi được → 503 geo.plot_import_audit_unavailable.
+      operationId: connectorImportSharedPlots
+      tags: [geo]
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [anchor_id, plots]
+              properties:
+                anchor_id: {type: string, format: uuid, description: "Neo HTX đã nhận quyền (sổ định danh lõi)"}
+                plots:
+                  type: array
+                  minItems: 1
+                  maxItems: 1000
+                  items:
+                    type: object
+                    additionalProperties: false
+                    required: [source_ref, geometry, area_ha]
+                    properties:
+                      source_ref: {type: string, pattern: "^[A-Za-z0-9][A-Za-z0-9._:-]{0,99}$", description: "Mã thửa ở hệ nguồn"}
+                      geometry: {type: object, description: "GeoJSON Polygon hoặc MultiPolygon, WGS84 (EPSG:4326), tối thiểu 3 đỉnh"}
+                      area_ha: {type: string, pattern: "^[0-9]{1,4}(\\.[0-9]{1,4})?$", description: "Diện tích hệ nguồn khai (ha), 0 < x ≤ 1000"}
+      responses:
+        "200": {description: Biên bản đối soát, content: {application/json: {schema: {$ref: "#/components/schemas/SharedPlotImportReport"}}}}
+        "400": {description: "idempotency_key_required", $ref: "#/components/responses/Problem"}
+        "403": {$ref: "#/components/responses/Problem"}
+        "404": {description: "geo.anchor_not_found", $ref: "#/components/responses/Problem"}
+        "409": {description: "geo.anchor_not_claimed", $ref: "#/components/responses/Problem"}
+        "422": {$ref: "#/components/responses/Problem"}
+        "503": {$ref: "#/components/responses/Problem"}
 components:
   schemas:
 # @ag-order: 768
@@ -100,3 +148,49 @@ components:
         confirmation_label: {type: string, enum: ["Đã xác nhận", "Chưa xác nhận"]}
         claimed_at: {type: [string, "null"], format: date-time}
         created_at: {type: string, format: date-time}
+# @ag-order: 768
+    SharedPlotTally:
+      type: object
+      required: [count, area_ha]
+      properties:
+        count: {type: integer}
+        area_ha: {type: string, description: "Tổng diện tích khai báo (ha), 4 chữ số lẻ"}
+# @ag-order: 768
+    SharedPlotImportReport:
+      type: object
+      description: "Biên bản đối soát một lời gọi nhập thửa vào lớp hình học dùng chung (#319)"
+      required: [import_id, source, anchor_id, org_ref, received, accepted, replayed, rejected, plots, rejections]
+      properties:
+        import_id: {type: string, format: uuid}
+        source: {type: string, enum: [kn, htx]}
+        anchor_id: {type: string, format: uuid}
+        org_ref: {type: string, format: uuid, description: "Nút HTX hiện hành của neo — thửa gắn vào Nút này"}
+        received: {$ref: "#/components/schemas/SharedPlotTally"}
+        accepted:
+          allOf:
+            - {$ref: "#/components/schemas/SharedPlotTally"}
+            - type: object
+              required: [geom_area_ha]
+              properties:
+                geom_area_ha: {type: string, description: "Tổng diện tích trắc địa tính trong DB của thửa nhập mới (ha)"}
+        replayed: {$ref: "#/components/schemas/SharedPlotTally"}
+        rejected: {$ref: "#/components/schemas/SharedPlotTally"}
+        plots:
+          type: array
+          items:
+            type: object
+            required: [source_ref, plot_id, status, area_ha]
+            properties:
+              source_ref: {type: string}
+              plot_id: {type: string, format: uuid, description: "Mã thửa ở lớp dùng chung — hệ nguồn giữ làm tham chiếu"}
+              status: {type: string, enum: [accepted, replayed]}
+              area_ha: {type: string, description: "Diện tích trắc địa đã lưu (ha)"}
+        rejections:
+          type: array
+          items:
+            type: object
+            required: [source_ref, reason, detail]
+            properties:
+              source_ref: {type: string}
+              reason: {type: string, enum: [invalid_source_ref, duplicate_in_batch, invalid_area, invalid_geometry, source_ref_conflict]}
+              detail: {type: string}

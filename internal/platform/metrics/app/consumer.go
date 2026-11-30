@@ -9,16 +9,17 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
-	coopport "github.com/MEKONG-GREEN/Agrigreen_demo_v2/internal/platform/cooperative/port"
+	"github.com/MEKONG-GREEN/Agrigreen_demo_v2/contracts/events"
 	geoport "github.com/MEKONG-GREEN/Agrigreen_demo_v2/internal/platform/geo/port"
-	mechport "github.com/MEKONG-GREEN/Agrigreen_demo_v2/internal/platform/mechanization/port"
 	"github.com/MEKONG-GREEN/Agrigreen_demo_v2/internal/platform/metrics/port"
 	wwport "github.com/MEKONG-GREEN/Agrigreen_demo_v2/internal/platform/waterway/port"
 	"github.com/MEKONG-GREEN/Agrigreen_demo_v2/internal/shared/outbox"
 )
 
 // LayerEvents là các sự kiện nền tảng mà consumer pf.metrics.layer_log nhận để ghi
-// nhật ký lớp GIS (GIS US-EVL-01). Mỗi lớp lấy từ module chủ của nó:
+// nhật ký lớp GIS (GIS US-EVL-01). Sự kiện của hệ HTX, CGH giải bằng kiểu sinh từ
+// contracts/events, không import port của hệ đó (#326, báo cáo #324 D-04, D-25); sự kiện
+// lõi (pf/geo, pf/waterway) dùng port lõi. Mỗi lớp lấy từ module chủ của nó:
 //
 //	plot           pf.geo.plot.created, pf.geo.plot_boundary.recorded (chỉ phiên bản thành hiện hành),
 //	               pf.geo.plot.retired (op retire — ẩn khỏi phát lại), pf.geo.plot.restored (op restore)
@@ -31,10 +32,10 @@ import (
 // Chưa có nguồn: thời tiết (FN-19 "giữ cảnh báo lớn nhất ngày" — bỏ qua), hub MKG
 // (van hub_* chỉ cho pf/geo).
 var LayerEvents = []string{
-	coopport.EventPlotCreated, coopport.EventPlotBoundaryRecorded, coopport.EventPlotRetired, coopport.EventPlotRestored,
-	coopport.EventCooperativeBoundaryRecorded, geoport.EventFacilityRecorded,
-	coopport.EventSeasonOpened, coopport.EventSeasonCompleted, coopport.EventSeasonCorrected,
-	mechport.EventBalanceComputed, wwport.EventNetworkPublished,
+	events.EventGeoPlotCreated, events.EventGeoPlotBoundaryRecorded, events.EventGeoPlotRetired, events.EventGeoPlotRestored,
+	events.EventGeoCooperativeBoundaryRecorded, geoport.EventFacilityRecorded,
+	events.EventCropcycleSeasonOpened, events.EventCropcycleSeasonCompleted, events.EventCropcycleSeasonCorrected,
+	events.EventMechanizationBalanceComputed, wwport.EventNetworkPublished,
 }
 
 // nsLayer sinh định danh ổn định cho đối tượng không có ref riêng (vụ CGH, mạng đường thủy).
@@ -113,15 +114,15 @@ func facilityOp(action string) port.LayerOp {
 // bỏ actor_ref, household_ref.
 func patchesOf(env outbox.Envelope) ([]patch, time.Time, error) {
 	switch env.EventType {
-	case coopport.EventPlotCreated:
-		p, err := decode[coopport.PlotCreatedV1](env)
+	case events.EventGeoPlotCreated:
+		p, err := decode[events.GeoPlotCreatedV1](env)
 		return []patch{{Layer: port.LayerPlot, Feature: p.PlotRef, Op: port.LayerCreate, Attrs: map[string]any{
 			"code": p.Code, "commune_code": p.CommuneCode, "cooperative_ref": uuidp(p.CooperativeRef), "status": p.Status,
 			"boundary_id": p.BoundaryID.String(), "boundary_version": 1, "area_ha": p.AreaHa, "source": p.Source,
 			"geometry_ref": geomRef("plot_boundary", p.BoundaryID),
 		}}}, eventTime(p.EventTime, env.OccurredAt), err
-	case coopport.EventPlotBoundaryRecorded:
-		p, err := decode[coopport.PlotBoundaryRecordedV1](env)
+	case events.EventGeoPlotBoundaryRecorded:
+		p, err := decode[events.GeoPlotBoundaryRecordedV1](env)
 		if err != nil || !p.BecameCurrent {
 			return nil, time.Time{}, err // bản không thành hiện hành (xung đột) không đổi lớp
 		}
@@ -132,20 +133,20 @@ func patchesOf(env outbox.Envelope) ([]patch, time.Time, error) {
 		}}}, eventTime(p.EventTime, env.OccurredAt), nil
 	// Ngừng dùng/khôi phục thửa: ghép vào thuộc tính trước (giữ ranh giới, diện tích);
 	// status_change_reason = lý do của lần đổi trạng thái gần nhất.
-	case coopport.EventPlotRetired:
-		p, err := decode[coopport.PlotRetiredV1](env)
+	case events.EventGeoPlotRetired:
+		p, err := decode[events.GeoPlotRetiredV1](env)
 		return []patch{{Layer: port.LayerPlot, Feature: p.PlotRef, Op: port.LayerRetire, Attrs: map[string]any{
 			"commune_code": p.CommuneCode, "cooperative_ref": uuidp(p.CooperativeRef), "status": p.StatusAfter,
 			"status_change_reason": p.Reason, "plot_event_id": p.PlotEventID.String(),
 		}}}, eventTime(p.EventTime, env.OccurredAt), err
-	case coopport.EventPlotRestored:
-		p, err := decode[coopport.PlotRestoredV1](env)
+	case events.EventGeoPlotRestored:
+		p, err := decode[events.GeoPlotRestoredV1](env)
 		return []patch{{Layer: port.LayerPlot, Feature: p.PlotRef, Op: port.LayerRestore, Attrs: map[string]any{
 			"commune_code": p.CommuneCode, "cooperative_ref": uuidp(p.CooperativeRef), "status": p.StatusAfter,
 			"status_change_reason": p.Reason, "plot_event_id": p.PlotEventID.String(),
 		}}}, eventTime(p.EventTime, env.OccurredAt), err
-	case coopport.EventCooperativeBoundaryRecorded:
-		p, err := decode[coopport.CooperativeBoundaryRecordedV1](env)
+	case events.EventGeoCooperativeBoundaryRecorded:
+		p, err := decode[events.GeoCooperativeBoundaryRecordedV1](env)
 		op := port.LayerCreate
 		switch p.Action {
 		case "retired":
@@ -170,21 +171,21 @@ func patchesOf(env outbox.Envelope) ([]patch, time.Time, error) {
 		}
 		return []patch{{Layer: port.LayerFacility, Feature: p.FacilityRef, Op: facilityOp(p.Action), Attrs: attrs}},
 			eventTime(p.EventTime, env.OccurredAt), err
-	case coopport.EventSeasonOpened:
-		p, err := decode[coopport.SeasonOpenedV1](env)
+	case events.EventCropcycleSeasonOpened:
+		p, err := decode[events.CropcycleSeasonOpenedV1](env)
 		return []patch{{Layer: port.LayerSeasonStage, Feature: p.SeasonRef, Op: port.LayerCreate, Attrs: map[string]any{
 			"plot_ref": p.PlotRef.String(), "cooperative_ref": p.CooperativeRef.String(), "commune_code": p.CommuneCode,
 			"season": port.SeasonDimension(p.SeasonCode, p.SeasonYear), "variety_code": p.VarietyCode, "sowing_date": p.SowingDate,
 			"expected_harvest_date": p.ExpectedHarvestDate, "area_ha": p.AreaHa, "stage": "opened",
 		}}}, eventTime(p.EventTime, env.OccurredAt), err
-	case coopport.EventSeasonCompleted:
-		p, err := decode[coopport.SeasonCompletedV1](env)
+	case events.EventCropcycleSeasonCompleted:
+		p, err := decode[events.CropcycleSeasonCompletedV1](env)
 		return []patch{{Layer: port.LayerSeasonStage, Feature: p.SeasonRef, Op: port.LayerUpdate, Attrs: map[string]any{
 			"plot_ref": p.PlotRef.String(), "cooperative_ref": p.CooperativeRef.String(), "commune_code": p.CommuneCode,
 			"season": port.SeasonDimension(p.SeasonCode, p.SeasonYear), "harvest_date": p.HarvestDate, "area_ha": p.AreaHa, "stage": "completed",
 		}}}, eventTime(p.EventTime, env.OccurredAt), err
-	case coopport.EventSeasonCorrected:
-		p, err := decode[coopport.SeasonCorrectedV1](env)
+	case events.EventCropcycleSeasonCorrected:
+		p, err := decode[events.CropcycleSeasonCorrectedV1](env)
 		op, stage := port.LayerUpdate, any(nil)
 		if p.Action == "cancelled" {
 			op, stage = port.LayerRetire, "cancelled"
@@ -198,8 +199,8 @@ func patchesOf(env outbox.Envelope) ([]patch, time.Time, error) {
 			attrs["stage"] = stage
 		}
 		return []patch{{Layer: port.LayerSeasonStage, Feature: p.SeasonRef, Op: op, Attrs: attrs}}, eventTime(p.EventTime, env.OccurredAt), err
-	case mechport.EventBalanceComputed:
-		p, err := decode[mechport.BalanceComputedV1](env)
+	case events.EventMechanizationBalanceComputed:
+		p, err := decode[events.MechanizationBalanceComputedV1](env)
 		season := port.SeasonDimension(p.SeasonCode, p.SeasonYear)
 		return []patch{{Layer: port.LayerCGHBalance, Feature: uuid.NewSHA1(nsLayer, []byte("cgh_balance:"+season)), Op: port.LayerCreate, Attrs: map[string]any{
 			"season": season, "run_id": p.RunID, "reference_date": p.ReferenceDate, "rule_version": p.RuleVersion,

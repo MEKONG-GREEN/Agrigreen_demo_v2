@@ -192,7 +192,7 @@ func (g *g1) createOrg(body map[string]any) string {
 	g.t.Helper()
 	if body["kind"] == "cooperative" {
 		n := map[string]any{"name": body["name"], "admin_unit_code": body["admin_unit_code"], "parent_ref": body["parent_ref"]}
-		r := g.want(g.root.Do(harness.Admin, http.MethodPost, "/v1/htx-anchors", "", map[string]any{"created_by": "mkg", "new_cooperative": n}), 201, "tạo HTX qua Neo")
+		r := g.want(g.root.Do(harness.Admin, http.MethodPost, "/v1/htx-anchors", "", map[string]any{"created_by": "mkg", "manual_reason": "Quản trị lập tay thay MKG (kiểm thử)", "new_cooperative": n}), 201, "tạo HTX qua Neo")
 		return str(r.Body, "org_ref")
 	}
 	r := g.want(g.root.Do(harness.Admin, http.MethodPost, "/v1/orgs", "", body), 201, "tạo tổ chức "+fmt.Sprint(body["name"]))
@@ -208,7 +208,7 @@ func (g *g1) stepOrgTree() {
 	g.orgTeam91 = g.createOrg(map[string]any{"kind": "extension_team", "code": "TKN-LONGXUYEN", "name": "Tổ KNCĐ Long Xuyên", "admin_unit_code": communeLX, "parent_ref": g.orgP91})
 
 	r := g.want(g.root.Do(harness.Admin, http.MethodPost, "/v1/htx-anchors", "", map[string]any{
-		"created_by": "mkg", "new_cooperative": map[string]any{
+		"created_by": "mkg", "manual_reason": "Quản trị lập tay thay MKG (kiểm thử)", "new_cooperative": map[string]any{
 			"name": "HTX Nông nghiệp Tổng Hợp Ninh Kiều", "admin_unit_code": communeNK, "parent_ref": g.orgTeamNK,
 			"representative": map[string]any{"full_name": "Phạm Văn Đại Diện", "phone": "0999000009"},
 			"profile":        map[string]any{"area_ha": "180.5", "established_on": "2019-03-01", "location": map[string]any{"lat": "10.0341", "lon": "105.7702"}},

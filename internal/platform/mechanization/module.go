@@ -20,7 +20,6 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	coopport "github.com/MEKONG-GREEN/Agrigreen_demo_v2/internal/platform/cooperative/port"
 	"github.com/MEKONG-GREEN/Agrigreen_demo_v2/internal/platform/mechanization/app"
 	"github.com/MEKONG-GREEN/Agrigreen_demo_v2/internal/platform/mechanization/handler"
 	"github.com/MEKONG-GREEN/Agrigreen_demo_v2/internal/platform/mechanization/port"
@@ -59,9 +58,9 @@ func (m *Module) RegisterApp(rg *gin.RouterGroup) {
 // RegisterAdmin gắn route Admin API (ghi dữ liệu chủ, vụ mùa, chạy cân đối; MFA bắt buộc ở router).
 func (m *Module) RegisterAdmin(rg *gin.RouterGroup) { handler.Handler{Svc: m.svc}.RegisterAdmin(rg) }
 
-// MachineCounts (cooperativeport, W3.2) cho cảnh báo vô hiệu hóa HTX qua gốc lắp ráp — hôm nay pf/party
-// nhận (partyport.CoopMachineCounts cùng chữ ký), W3.3 pf/cooperative (KN v7.7 FN-XA-03.03/03.04).
-func (m *Module) MachineCounts() coopport.MachineCounts { return app.MachineCounts{Svc: m.svc} }
+// MachineCounts cài cổng lõi partyport.CoopMachineCounts cho cảnh báo vô hiệu hóa HTX qua gốc lắp ráp
+// (KN v7.7 FN-XA-03.03/03.04). CGH không import port của hệ HTX (NDC-CGH-BOUNDARY #334).
+func (m *Module) MachineCounts() partyport.CoopMachineCounts { return app.MachineCounts{Svc: m.svc} }
 
 // DepartmentUsage cho pf/party (W11.02): số dòng máy móc HTX theo phòng ban (FN-AD-04.03).
 func (m *Module) DepartmentUsage() partyport.DepartmentUsage { return app.DepartmentUsage{Svc: m.svc} }

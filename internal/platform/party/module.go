@@ -104,6 +104,9 @@ func (m *Module) UseHTXData(d port.HTXData) { m.anchor.Data = d }
 // Anchors trả use case sổ neo HTX (kiểm thử, gốc lắp ráp).
 func (m *Module) Anchors() *anchorapp.Service { return m.anchor }
 
+// HTXAnchors (#319) cho pf/geo đọc trạng thái neo HTX (lớp hình học dùng chung chỉ nhận thửa của neo đã nhận quyền).
+func (m *Module) HTXAnchors() port.HTXAnchors { return m.anchor }
+
 // AnchorClaimFeed (#316) là nguồn feed tích hợp htx_anchor_claims (neo đã nhận quyền) cho job dựng feed của pf/apiclient
 // (cài đặt apiclient/port.PublishedSource theo cấu trúc — pf/apiclient phụ thuộc pf/party).
 func (m *Module) AnchorClaimFeed() anchorapp.ClaimFeed { return anchorapp.ClaimFeed{Svc: m.anchor} }

@@ -60,6 +60,8 @@ type Service struct {
 	Scope  partyport.ScopeResolver // bắt buộc — thiếu thì 503
 	Params params.Params           // tùy chọn — thiếu thì dùng ngưỡng mặc định
 	Units  partyport.AdminUnits    // bắt buộc cho ghi
+	// Anchors (#319): trạng thái neo HTX ở sổ định danh lõi (pf/party) cho bề mặt nhập thửa dùng chung. Thiếu → 503.
+	Anchors partyport.HTXAnchors
 	// Farmers (tùy chọn): nông hộ của tài khoản nông dân (pf/accounts) — vai farmer đọc log GPS của mình.
 	Farmers port.FarmerHouseholds
 	// Plots (tùy chọn, W3.3): dữ kiện thửa của pf/cooperative cho log GPS (xã/HTX, khoảng cách tới lô, thửa của

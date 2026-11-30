@@ -45,11 +45,14 @@ var (
 	readRoles = []string{partyport.RoleRegistryAdmin, authz.RolePlatformAdmin, partyport.RoleKNNationalAdmin,
 		partyport.RoleKNProvinceAdmin}
 	extensionCreateRoles = readRoles
-	// MKG vận hành nền tảng: lập HTX tạm "do MKG" cần platform_admin (giả định ADR-0052 §4).
+	// MKG vận hành nền tảng: lập HTX tạm "do MKG" trên Admin API cần platform_admin (giả định ADR-0052 §4) — chỉ là thao
+	// tác tay có lý do (manual_reason, #329); MKG tự lập qua tài khoản dịch vụ mkg_anchor_sync (ConnectorCreate).
 	mkgCreateRole = []string{authz.RolePlatformAdmin}
 	adminRoles    = []string{partyport.RoleRegistryAdmin, authz.RolePlatformAdmin}
 	// createRoles: vai được lập HTX tạm theo bên lập (created_by) — bảng cấu hình, lõi không rẽ nhánh theo mã ứng dụng.
 	createRoles = map[string][]string{domain.CreatedByExtension: extensionCreateRoles, domain.CreatedByMKG: mkgCreateRole}
+	// manualCreate: bên lập tự gọi bề mặt tài khoản dịch vụ, nên trên Admin API chỉ còn thao tác tay có lý do (#329, D-38).
+	manualCreate = map[string]bool{domain.CreatedByMKG: true}
 )
 
 // Mã lỗi (docs/errors.md — pf/cooperative, neo HTX D2).
@@ -169,10 +172,13 @@ type CreateInput struct {
 	CreatedBy      string // kn | mkg
 	MST            string // rỗng = chưa có MST → mã tạm
 	AgreementRef   string // thỏa thuận HTX (căn cứ cấp phép KN) — tùy chọn
-	IdemKey        string
+	// ManualReason: lý do quản trị lập tay HTX tạm thay MKG (Admin API, created_by = mkg — bắt buộc, #329); ghi vào details
+	// của dòng sổ provisional_created làm nhật ký thao tác tay. Đường thường của MKG là tài khoản dịch vụ (ConnectorCreate).
+	ManualReason string
+	IdemKey      string
 }
 
-// Create lập neo HTX tạm. Trả (neo, đã có từ trước theo IdemKey).
+// Create lập neo HTX tạm qua Admin API. Trả (neo, đã có từ trước theo IdemKey).
 func (s *Service) Create(ctx context.Context, in CreateInput) (Anchor, bool, error) {
 	roles, ok := createRoles[in.CreatedBy]
 	if !ok {
@@ -182,10 +188,15 @@ func (s *Service) Create(ctx context.Context, in CreateInput) (Anchor, bool, err
 	if err != nil {
 		return Anchor{}, false, err
 	}
+	in.ManualReason = strings.TrimSpace(in.ManualReason)
+	if n := len([]rune(in.ManualReason)); manualCreate[in.CreatedBy] && (n < 10 || n > 500) {
+		return Anchor{}, false, problem.Validation.WithField("manual_reason",
+			"lập HTX tạm thay MKG trên màn quản trị cần lý do thao tác tay 10–500 ký tự (MKG tự lập qua tài khoản dịch vụ)")
+	}
 	return s.create(ctx, p, in, nil)
 }
 
-// create là lõi của Create sau bước kiểm vai theo created_by. call != nil: lời gọi của tài khoản dịch vụ App KN
+// create là lõi của Create sau bước kiểm vai theo created_by. call != nil: lời gọi của tài khoản dịch vụ App KN/MKG
 // (ConnectorCreate — vai đã kiểm, được tạo HTX mới không cần vai quản trị); dòng vết kiểm toán ghi cùng giao dịch trả kết quả.
 func (s *Service) create(ctx context.Context, p authz.Principal, in CreateInput, call *store.ConnectorCall) (Anchor, bool, error) {
 	var mst *string
@@ -277,7 +288,11 @@ func (s *Service) create(ctx context.Context, p authz.Principal, in CreateInput,
 			}
 			return record(ctx, tx, call, "replayed", out.AnchorID)
 		}
-		a, err := s.insertAnchor(ctx, tx, p, in.OrgRef, f, in.CreatedBy, mst, agreement, "provisional_created", idem)
+		var details json.RawMessage
+		if in.ManualReason != "" {
+			details = mustJSON(map[string]string{"manual_reason": in.ManualReason})
+		}
+		a, err := s.insertAnchor(ctx, tx, p, in.OrgRef, f, in.CreatedBy, mst, agreement, details, "provisional_created", idem)
 		if err != nil {
 			return err
 		}
@@ -303,9 +318,10 @@ func (s *Service) load(ctx context.Context, tx pgx.Tx, id uuid.UUID, out *Anchor
 	return nil
 }
 
-// insertAnchor kiểm Nút (dữ kiện hệ HTX f đã đọc trước) + MST rồi ghi sổ, bảng chiếu, bí danh trong giao dịch tx.
+// insertAnchor kiểm Nút (dữ kiện hệ HTX f đã đọc trước) + MST rồi ghi sổ (details: nhật ký kèm dòng sổ, có thể nil), bảng
+// chiếu, bí danh trong giao dịch tx.
 func (s *Service) insertAnchor(ctx context.Context, tx pgx.Tx, p authz.Principal, org uuid.UUID, f orgFacts, by string,
-	mst, agreement *string, action, idem string) (store.Anchor, error) {
+	mst, agreement *string, details json.RawMessage, action, idem string) (store.Anchor, error) {
 	if !f.profile {
 		return store.Anchor{}, ErrOrgNotCooperative.WithField("org_ref", "không có hồ sơ HTX")
 	}
@@ -334,7 +350,7 @@ func (s *Service) insertAnchor(ctx context.Context, tx pgx.Tx, p authz.Principal
 	}
 	now := s.Clock.Now()
 	ev := store.Event{ID: ids.New(), TenantID: p.TenantID, AnchorID: id, Action: action, AnchorKey: key, MST: mst, CreatedByKind: by,
-		ProvisionalOrgRef: org, OrgRef: org, AgreementRef: agreement, EventTime: now, ActorRef: p.ActorRef, IdemKey: idem}
+		ProvisionalOrgRef: org, OrgRef: org, AgreementRef: agreement, Details: details, EventTime: now, ActorRef: p.ActorRef, IdemKey: idem}
 	seq, err := store.InsertEvent(ctx, tx, ev)
 	if err != nil {
 		return store.Anchor{}, err
@@ -355,6 +371,23 @@ func (s *Service) insertAnchor(ctx context.Context, tx pgx.Tx, p authz.Principal
 		return store.Anchor{}, err
 	}
 	return a, nil
+}
+
+var _ partyport.HTXAnchors = (*Service)(nil)
+
+// AnchorState cài đặt partyport.HTXAnchors (#319): trạng thái neo trong tenant của context, không kiểm vai.
+func (s *Service) AnchorState(ctx context.Context, id uuid.UUID) (partyport.HTXAnchorState, bool, error) {
+	var st partyport.HTXAnchorState
+	found := false
+	err := tenant.FromCtxTx(ctx, s.DB, func(tx pgx.Tx) error {
+		a, err := store.ByID(ctx, tx, id, false)
+		if err != nil || a == nil {
+			return err
+		}
+		st, found = partyport.HTXAnchorState{AnchorID: a.AnchorID, OrgRef: a.OrgRef, Status: a.Status}, true
+		return nil
+	})
+	return st, found, err
 }
 
 // Get đọc một neo kèm sổ (vết kiểm toán).
@@ -837,7 +870,7 @@ func (s *Service) Backfill(ctx context.Context, dryRun bool, limit int) (Backfil
 			if !dryRun {
 				// MST lấy từ chính hồ sơ của Nút → chủ của MST là Nút đó (mã số thuế hồ sơ duy nhất trong tenant).
 				f := orgFacts{profile: true, taxCode: pr.TaxCode, mstOwner: org}
-				a, err := s.insertAnchor(ctx, tx, p, org, f, domain.CreatedByExtension, mst, nil, "legacy_backfilled",
+				a, err := s.insertAnchor(ctx, tx, p, org, f, domain.CreatedByExtension, mst, nil, nil, "legacy_backfilled",
 					"anchor-backfill:"+org.String())
 				if err != nil {
 					return err

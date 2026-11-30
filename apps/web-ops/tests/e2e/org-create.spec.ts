@@ -102,6 +102,7 @@ test("ORGUI: tạo HTX ngay tại Neo sau chuyển trang", async ({ page }) => {
   await form.getByLabel("Tỉnh của HTX mới").selectOption("82");
   await form.getByLabel("Xã của HTX mới").selectOption("82101");
   await form.getByLabel("Mã số thuế HTX mới").fill("1600-987-654");
+  await form.getByLabel("Lý do lập tay HTX mới").fill("MKG chưa nối tài khoản dịch vụ, lập thử trên trình duyệt");
   await form.getByRole("button", { name: "Tạo HTX và lập neo" }).click();
   const row = page.getByRole("region", { name: "Danh sách neo" }).getByRole("row").filter({ hasText: "1600987654" });
   await expect(row).toBeVisible();

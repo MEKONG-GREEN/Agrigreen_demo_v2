@@ -8248,7 +8248,7 @@ export interface operations {
                         };
                     };
                     /**
-                     * @description mkg cần platform_admin
+                     * @description mkg cần platform_admin và manual_reason (thao tác tay; MKG tự lập qua tài khoản dịch vụ mkg_anchor_sync, #329)
                      * @enum {string}
                      */
                     created_by: "kn" | "mkg";
@@ -8256,6 +8256,8 @@ export interface operations {
                     mst?: string;
                     /** @description Thỏa thuận HTX — basis_ref của share_grant cho Khuyến nông */
                     agreement_ref?: string;
+                    /** @description Bắt buộc khi created_by = mkg: lý do quản trị lập tay thay MKG — ghi vào details của dòng sổ provisional_created (nhật ký thao tác tay, #329) */
+                    manual_reason?: string;
                 } & (unknown | unknown);
             };
         };
