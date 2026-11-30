@@ -128,6 +128,7 @@ var htxRealmPrefixes = []string{
 	"/v1/sync",
 	"/v1/connector/htx-anchors",
 	"/v1/connector/geo/plot-imports",
+	"/v1/htx-claim", // #318: người dùng HTX tự nhận quyền neo, ký thỏa thuận chia sẻ cho KN
 }
 
 // publicRoutes (tùy chọn) là module có route công khai trên Application API.

@@ -90,6 +90,9 @@ type Sharing struct {
 	Vault client.Client
 	// HTX (#317): dữ liệu hệ HTX của hợp đồng đọc hồ sơ HTX dùng chung (pf/cooperative). Nil → 503.
 	HTX port.SharedHTXData
+	// KNTenant (#318): tenant App Khuyến nông — bên nhận cấp quyền theo thỏa thuận chia sẻ HTX ký lúc nhận quyền
+	// (AG_KN_TENANT_ID). uuid.Nil → ký thỏa thuận trả 503.
+	KNTenant uuid.UUID
 }
 
 var (

@@ -11,6 +11,7 @@ import (
 	"log/slog"
 
 	"github.com/gin-gonic/gin"
+	"github.com/google/uuid"
 
 	anchorapp "github.com/MEKONG-GREEN/Agrigreen_demo_v2/internal/platform/party/anchor/app"
 	anchorhttp "github.com/MEKONG-GREEN/Agrigreen_demo_v2/internal/platform/party/anchor/handler"
@@ -66,15 +67,16 @@ func New(db tenant.Beginner, clk clock.Clock, deps ...Deps) *Module {
 	kn := &app.KN{DB: db, Clock: clk, Reg: reg, NavigationPolicy: d.NavigationPolicy, Menus: d.Menus}
 	mods := &app.Modules{DB: db, Clock: clk, Names: func() port.ActorNames { return kn.Names }}
 	kn.Modules = mods
+	share := &app.Sharing{DB: db, Clock: clk, Vault: d.Vault}
 	return &Module{
 		db:        db,
 		svc:       &app.Service{DB: db, Clock: clk},
 		reg:       reg,
-		share:     &app.Sharing{DB: db, Clock: clk, Vault: d.Vault},
+		share:     share,
 		kn:        kn,
 		mods:      mods,
 		transfers: app.NewTransfers(db, clk, d.Transfers),
-		anchor:    &anchorapp.Service{DB: db, Clock: clk, Creator: reg},
+		anchor:    &anchorapp.Service{DB: db, Clock: clk, Creator: reg, Agreements: share}, // #318: thỏa thuận chia sẻ HTX → KN
 	}
 }
 
@@ -167,6 +169,10 @@ func (m *Module) UseCoopProfiles(p port.CoopProfiles) {
 // UseSharedHTX (#317) nối dữ liệu hệ HTX (pf/cooperative) cho hợp đồng đọc hồ sơ HTX dùng chung GET
 // /v1/shared/htx-profiles — lõi chỉ gác bằng cấp quyền htx_profile. Thiếu → 503 party.dependency_unavailable.
 func (m *Module) UseSharedHTX(d port.SharedHTXData) { m.share.HTX = d }
+
+// UseKNTenant (#318) đặt tenant App Khuyến nông — bên nhận cấp quyền theo thỏa thuận chia sẻ HTX ký lúc tự nhận quyền
+// (AG_KN_TENANT_ID). Chưa đặt → ký thỏa thuận trả 503 party.dependency_unavailable.
+func (m *Module) UseKNTenant(id uuid.UUID) { m.share.KNTenant = id }
 
 // ScopeResolver cho module khác tính phạm vi theo cây phân cấp (qua port, ADR-0009).
 func (m *Module) ScopeResolver() port.ScopeResolver { return m.reg }

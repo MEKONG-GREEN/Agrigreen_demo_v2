@@ -2,10 +2,12 @@ package assembly
 
 import (
 	"context"
+	"errors"
 	mdport "github.com/MEKONG-GREEN/Agrigreen_demo_v2/internal/platform/masterdata/port"
 	reportsport "github.com/MEKONG-GREEN/Agrigreen_demo_v2/internal/platform/reports/port"
 	"log/slog"
 	"os"
+	"strings"
 
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
@@ -176,6 +178,14 @@ func Build(ctx context.Context, open PoolOpener, clk clock.Clock, ext External) 
 		return Modules{}, pools, err
 	}
 	pty := party.New(unit, clk, party.Deps{AdminUnits: md.AdminUnits(), Vault: ext.Vault, Menus: menus, NavigationPolicy: menuCatalog.NavigationPolicy()})
+	// #318: tenant App Khuyến nông — bên nhận cấp quyền theo thỏa thuận chia sẻ HTX ký lúc tự nhận quyền (/v1/htx-claim).
+	if v := strings.TrimSpace(os.Getenv("AG_KN_TENANT_ID")); v != "" {
+		id, err := uuid.Parse(v)
+		if err != nil || id == uuid.Nil {
+			return Modules{}, pools, errors.New("AG_KN_TENANT_ID không phải UUID hợp lệ")
+		}
+		pty.UseKNTenant(id)
+	}
 	wf := wireWorkflow(unit, clk, md, pty) // W6.1: cap/workflow cho duyệt tham số, cấp quyền (r_workflow, W2.6: cùng pool đơn vị)
 
 	g := geo.New(unit, clk, geo.Deps{Scope: pty.ScopeResolver(), Params: md.Params(), AdminUnits: md.AdminUnits(),

@@ -315,6 +315,26 @@ func ListGrants(ctx context.Context, tx pgx.Tx, status string, after uuid.UUID, 
 	return out, rows.Err()
 }
 
+// GrantsBySubject liệt kê cấp quyền hồ sơ HTX của Nút subject (tenant hiện tại = bên cấp) có mã mục đích purpose, theo
+// grant_id (#318: màn quản lý cấp quyền của HTX).
+func GrantsBySubject(ctx context.Context, tx pgx.Tx, subject uuid.UUID, purpose string) ([]Grant, error) {
+	rows, err := tx.Query(ctx, "SELECT "+grantCols+` FROM pf_party.share_grant
+	    WHERE field_subject_ref = $1::uuid AND purpose_code = $2::text ORDER BY grant_id`, subject, purpose)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []Grant{}
+	for rows.Next() {
+		g, err := scanGrant(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, g)
+	}
+	return out, rows.Err()
+}
+
 // Inbound là bảng chiếu share_grant_inbound (tenant bên nhận).
 type Inbound struct {
 	TenantID  uuid.UUID // bên nhận
