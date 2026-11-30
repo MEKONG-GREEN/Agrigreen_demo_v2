@@ -22,14 +22,15 @@ Go modular monolith + PostgreSQL 17/PostGIS + web Next.js + app Flutter. Tổng 
 | `contracts/` | OpenAPI, view `_pub` (`pubview/`), sự kiện, sản phẩm dữ liệu |
 | `apps/web-ops`, `apps/web-internal` | web vận hành / nội bộ MKG (Next.js — đọc [apps/web-ops/AGENTS.md](apps/web-ops/AGENTS.md)) |
 | `apps/field-app`, `packages/agrigreen_mobile` | Flutter |
-| `tools/` | cổng CI: `archlint`, `modgen`, `migratecheck`, `contractcheck`, `knboundary`, `docscheck`, `mfaflagcheck`, `docsql` |
+| `tools/` | cổng CI: `archlint`, `modgen`, `migratecheck`, `contractcheck`, `knboundary`, `sysboundary`, `docscheck`, `mfaflagcheck`, `docsql` |
 | `scripts/` | môi trường dev, sinh mã web; `scripts/workflow/` chứa script ticket/gộp (sau [#142](https://github.com/MEKONG-GREEN/Agrigreen_demo_v2/issues/142)) |
 | `docs/` | ADR, quy ước, runbook, UAT, roadmap |
 
 Quy tắc ranh giới (CI chặn):
 - Mỗi module có `module.yaml` sinh bằng modgen; chỉ import module khác qua **port**; đọc dữ liệu module khác chỉ qua view `_pub` có hợp đồng trong `contracts/pubview/`. Chi tiết: [docs/dev/modules.md](docs/dev/modules.md), [docs/dev/g1-conventions.md](docs/dev/g1-conventions.md).
 - KN là hệ độc lập về logic: không gọi in-process vào module HTX, không ghi dữ liệu HTX; điểm dính KN trong module dùng chung chỉ được **giảm** (`go run ./tools/knboundary`). Xem [ADR-0055](docs/adr/0055-tach-he-thong-khuyen-nong.md) và [docs/kn/tach-he-thong/kiem-ke.md](docs/kn/tach-he-thong/kiem-ke.md).
-- `tools/archlint/modgraph_exceptions.yaml` và baseline `tools/knboundary/baseline.yaml` chỉ được thu nhỏ.
+- `tools/archlint/modgraph_exceptions.yaml`, baseline `tools/knboundary/baseline.yaml` và `tools/sysboundary/baseline.yaml` chỉ được thu nhỏ.
+- Hệ HTX, MKG, CGH chỉ dựa vào lõi; lõi không dựa vào hệ nào; hệ không import port, đọc schema hay view của nhau. Cạnh chéo hệ hiện có chỉ được **giảm** (`go run ./tools/sysboundary`; xếp hệ ở `tools/sysboundary/boundary.yaml`, cạnh D-xx ở báo cáo #324 `docs/kn/tach-he-thong/mkg-ranh-gioi-2026-11.md`).
 
 ### Làn (lane) — ai được ghi ở đâu
 
@@ -118,6 +119,7 @@ Khi rebase/xung đột ở các tệp dưới đây: lấy một phía bất k�
 | menu/mock/OpenAPI gộp của web (`scripts/gen-module-*.mjs`), `apps/web-ops/src/api/generated/*` | `npm run gen:api` trong `apps/web-ops` (và `apps/web-internal` nếu đổi `mkg-internal.yaml`); kiểm: `npm run check:api` |
 | golden menu `apps/web-ops/src/api/mock/fixtures/kn-menu.json` | `AG_UPDATE_WEB_FIXTURES=1 go test ./internal/platform/party/handler -run TestWebMenuFixture` (cần PG thật) |
 | baseline knboundary | `go run ./tools/knboundary -prune` (chỉ bỏ mục lỗi thời; không thêm) |
+| baseline sysboundary | `go run ./tools/sysboundary -prune` (chỉ bỏ mục lỗi thời, giữ mã D-xx; không thêm) |
 
 Quy ước đăng ký menu/mock/OpenAPI theo module: [docs/dev/module-registrations.md](docs/dev/module-registrations.md).
 
@@ -158,6 +160,7 @@ go run ./tools/modgen -check
 go run ./tools/migratecheck -base origin/dev migrations
 go run ./tools/contractcheck
 go run ./tools/knboundary -base origin/dev
+go run ./tools/sysboundary -base origin/dev
 go run ./tools/docscheck
 golangci-lint run ./...
 ```
