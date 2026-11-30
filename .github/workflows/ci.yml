@@ -673,7 +673,7 @@ jobs:
           }
           claims() { echo "$1" | cut -d. -f2 | tr '_-' '/+' | awk '{n = length($0) % 4; if (n == 2) $0 = $0 "=="; else if (n == 3) $0 = $0 "="; print}' | base64 -d; }
           # Realm agrigreen: service account của bộ nối KHÔNG có vai client nào (không manage-users), vai realm hiệu lực chỉ
-          # gồm ba vai phạm vi + vai mặc định.
+          # gồm ba vai phạm vi (+ vai mặc định nếu Keycloak gán; realm import không gán cho service account khai sẵn).
           sa=$(get "agrigreen/clients/$(cid agrigreen agrigreen-kn-connector)/service-account-user")
           said=$(echo "$sa" | jq -r .id)
           rm=$(cid agrigreen realm-management)
@@ -681,7 +681,7 @@ jobs:
           test "$(get "agrigreen/users/$said/role-mappings" | jq '.clientMappings // {} | length')" = 0
           got=$(get "agrigreen/users/$said/role-mappings/realm/composite" | jq -r '[.[].name] | sort | join(",")')
           echo "vai hiệu lực của bộ nối: $got"
-          test "$got" = "default-roles-agrigreen,kn_anchor_sync,kn_grant_reader,kn_plot_import,offline_access"
+          test "$(echo ",$got," | sed -e 's/,default-roles-agrigreen,/,/' -e 's/,offline_access,/,/' -e 's/,uma_authorization,/,/' -e 's/^,//' -e 's/,$//')" = "kn_anchor_sync,kn_grant_reader,kn_plot_import"
           # tenant_id của service account đặt theo tenant KN của triển khai (ở đây một tenant ngẫu nhiên).
           tid=$(cat /proc/sys/kernel/random/uuid)
           echo "$sa" | jq --arg t "$tid" '.attributes = ((.attributes // {}) + {tenant_id: [$t]})' |
