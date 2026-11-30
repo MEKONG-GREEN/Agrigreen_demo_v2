@@ -82,15 +82,6 @@ func newValue(ctx context.Context, key port.Key, d clock.Date, cutoff time.Time,
 	return v
 }
 
-func setWatermark(v *port.Value, id *uuid.UUID, at *time.Time) {
-	if id != nil {
-		v.Watermark.LastEventID = *id
-	}
-	if at != nil {
-		v.Watermark.RecordedAt = at.UTC()
-	}
-}
-
 func unitsOf(sc port.Scope) []string {
 	if len(sc.Units) == 0 {
 		return nil
