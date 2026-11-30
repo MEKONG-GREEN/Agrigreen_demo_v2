@@ -1,7 +1,8 @@
 // Package handler: HTTP của sổ neo HTX ở lõi (D2 — ADR-0052; pf/party từ #316). Admin API (MFA):
 //
 //	GET  /v1/htx-anchors                       danh sách (?status=provisional|claimed&q=<MST|mã tạm>&after=&limit=)
-//	POST /v1/htx-anchors                       lập HTX tạm {org_ref, created_by: kn|mkg, mst?, agreement_ref?}
+//	POST /v1/htx-anchors                       lập HTX tạm {org_ref, created_by: kn|mkg, mst?, agreement_ref?,
+//	                                           manual_reason (bắt buộc khi mkg — thao tác tay, #329)}
 //	POST /v1/htx-anchors/backfill              neo HTX có trước D2 {dry_run, limit?}
 //	GET  /v1/htx-anchors/{anchor_id}           chi tiết + sổ (vết kiểm toán)
 //	POST /v1/htx-anchors/{anchor_id}/mst       gắn MST {mst}
@@ -178,6 +179,7 @@ func (h Handler) create(c *gin.Context) {
 		CreatedBy    string `json:"created_by"`
 		MST          string `json:"mst"`
 		AgreementRef string `json:"agreement_ref"`
+		ManualReason string `json:"manual_reason"`
 	}
 	if !bind(c, &req) {
 		return
@@ -230,7 +232,7 @@ func (h Handler) create(c *gin.Context) {
 		}
 	}
 	a, replayed, err := h.Svc.Create(c.Request.Context(), app.CreateInput{OrgRef: org, NewCooperative: registration, CreatedBy: req.CreatedBy, MST: req.MST,
-		AgreementRef: req.AgreementRef, IdemKey: idempotency.KeyFromContext(c.Request.Context())})
+		AgreementRef: req.AgreementRef, ManualReason: req.ManualReason, IdemKey: idempotency.KeyFromContext(c.Request.Context())})
 	if err != nil {
 		httpx.Fail(c, err)
 		return

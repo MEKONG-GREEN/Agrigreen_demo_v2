@@ -184,24 +184,24 @@ func TestCreateProvisionalDuplicateMalformedBranch_D2(t *testing.T) {
 		t.Fatalf("gọi lặp: %+v %v", again, err)
 	}
 	// MKG lập trùng MST cho Nút khác → 409, chỉ về neo đã có (không gộp ngầm).
-	_, _, err = f.svc.Create(f.mkg(), CreateInput{OrgRef: b, CreatedBy: domain.CreatedByMKG, MST: "0312-345-678", IdemKey: "k2"})
+	_, _, err = f.svc.Create(f.mkg(), CreateInput{OrgRef: b, CreatedBy: domain.CreatedByMKG, ManualReason: manualReason, MST: "0312-345-678", IdemKey: "k2"})
 	wantCode(t, err, "cooperative.htx_anchor_mst_taken", "MKG trùng MST")
 	var pe *problem.Problem
 	if !errors.As(err, &pe) || pe.Extra["existing_anchor_id"] != got.AnchorID.String() || pe.Extra["existing_created_by"] != "kn" {
 		t.Fatalf("problem phải chỉ neo đã có: %+v", pe)
 	}
 	// Vai KN không lập được HTX tạm "do MKG".
-	_, _, err = f.svc.Create(f.kn(), CreateInput{OrgRef: b, CreatedBy: domain.CreatedByMKG, IdemKey: "k3"})
+	_, _, err = f.svc.Create(f.kn(), CreateInput{OrgRef: b, CreatedBy: domain.CreatedByMKG, ManualReason: manualReason, IdemKey: "k3"})
 	if !errors.Is(err, problem.Forbidden) {
 		t.Fatalf("KN lập thay MKG: %v", err)
 	}
 	// MST sai dạng.
 	for _, bad := range []string{"031234567", "0312345678-000", "03123A5678"} {
-		_, _, err = f.svc.Create(f.mkg(), CreateInput{OrgRef: b, CreatedBy: domain.CreatedByMKG, MST: bad, IdemKey: "k4" + bad})
+		_, _, err = f.svc.Create(f.mkg(), CreateInput{OrgRef: b, CreatedBy: domain.CreatedByMKG, ManualReason: manualReason, MST: bad, IdemKey: "k4" + bad})
 		wantCode(t, err, "cooperative.htx_anchor_mst_malformed", "MST "+bad)
 	}
 	// Chi nhánh: neo riêng, khóa 13 số có gạch.
-	br, _, err := f.svc.Create(f.mkg(), CreateInput{OrgRef: c, CreatedBy: domain.CreatedByMKG, MST: "0312345678001", IdemKey: "k5"})
+	br, _, err := f.svc.Create(f.mkg(), CreateInput{OrgRef: c, CreatedBy: domain.CreatedByMKG, ManualReason: manualReason, MST: "0312345678001", IdemKey: "k5"})
 	if err != nil || br.AnchorKey != "0312345678-001" || br.CreatedByKind != "mkg" {
 		t.Fatalf("chi nhánh: %+v %v", br, err)
 	}
@@ -211,16 +211,16 @@ func TestCreateProvisionalDuplicateMalformedBranch_D2(t *testing.T) {
 		t.Fatalf("mã tạm: %+v %v", tmp, err)
 	}
 	// Nút đã có neo → 409; Nút không có hồ sơ HTX → 422.
-	_, _, err = f.svc.Create(f.mkg(), CreateInput{OrgRef: d, CreatedBy: domain.CreatedByMKG, IdemKey: "k7"})
+	_, _, err = f.svc.Create(f.mkg(), CreateInput{OrgRef: d, CreatedBy: domain.CreatedByMKG, ManualReason: manualReason, IdemKey: "k7"})
 	wantCode(t, err, "cooperative.htx_anchor_org_anchored", "Nút đã có neo")
-	_, _, err = f.svc.Create(f.mkg(), CreateInput{OrgRef: ids.New(), CreatedBy: domain.CreatedByMKG, IdemKey: "k8"})
+	_, _, err = f.svc.Create(f.mkg(), CreateInput{OrgRef: ids.New(), CreatedBy: domain.CreatedByMKG, ManualReason: manualReason, IdemKey: "k8"})
 	wantCode(t, err, "cooperative.htx_anchor_org_not_cooperative", "Nút lạ")
 	// MST khác MST hồ sơ của Nút.
 	e := f.coop("0399999999")
-	_, _, err = f.svc.Create(f.mkg(), CreateInput{OrgRef: e, CreatedBy: domain.CreatedByMKG, MST: "0388888888", IdemKey: "k9"})
+	_, _, err = f.svc.Create(f.mkg(), CreateInput{OrgRef: e, CreatedBy: domain.CreatedByMKG, ManualReason: manualReason, MST: "0388888888", IdemKey: "k9"})
 	wantCode(t, err, "cooperative.htx_anchor_mst_profile_mismatch", "lệch hồ sơ")
 	// MST đã ở hồ sơ HTX khác (chưa neo) → 409.
-	_, _, err = f.svc.Create(f.mkg(), CreateInput{OrgRef: b, CreatedBy: domain.CreatedByMKG, MST: "0399999999", IdemKey: "k10"})
+	_, _, err = f.svc.Create(f.mkg(), CreateInput{OrgRef: b, CreatedBy: domain.CreatedByMKG, ManualReason: manualReason, MST: "0399999999", IdemKey: "k10"})
 	wantCode(t, err, "cooperative.htx_anchor_mst_taken", "MST của hồ sơ khác")
 }
 
@@ -314,7 +314,7 @@ func TestAttachMSTClaimIdempotentAudit_D2(t *testing.T) {
 func TestClaimRollbackOnFailure_D2(t *testing.T) {
 	f := newFx(t)
 	prov, target := f.coop("0311111111"), f.coop("")
-	a, _, err := f.svc.Create(f.mkg(), CreateInput{OrgRef: prov, CreatedBy: domain.CreatedByMKG, MST: "0311111111", IdemKey: "r1"})
+	a, _, err := f.svc.Create(f.mkg(), CreateInput{OrgRef: prov, CreatedBy: domain.CreatedByMKG, ManualReason: manualReason, MST: "0311111111", IdemKey: "r1"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -392,7 +392,7 @@ func TestClaimConflictReportAliasOffline_D2(t *testing.T) {
 func TestClaimConcurrentOnce_D2(t *testing.T) {
 	f := newFx(t)
 	org := f.coop("0333333333")
-	a, _, err := f.svc.Create(f.mkg(), CreateInput{OrgRef: org, CreatedBy: domain.CreatedByMKG, MST: "0333333333", IdemKey: "p1"})
+	a, _, err := f.svc.Create(f.mkg(), CreateInput{OrgRef: org, CreatedBy: domain.CreatedByMKG, ManualReason: manualReason, MST: "0333333333", IdemKey: "p1"})
 	if err != nil {
 		t.Fatal(err)
 	}

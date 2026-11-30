@@ -3,10 +3,11 @@ package handler
 // Bề mặt sổ neo HTX ở lõi cho tài khoản dịch vụ các hệ (#316, ADR-0061 mục 2 bước 1–3, bổ sung 30/11) — Application API,
 // client credentials, không MFA:
 //
-//	POST /v1/connector/htx-anchors                  App KN (kn_anchor_sync): lập HTX tạm {name, admin_unit_code, mst?} —
-//	                                                Idempotency-Key bắt buộc, created_by_kind = kn; trùng MST → 409
-//	                                                kèm existing_anchor_id
-//	GET  /v1/connector/htx-anchors?mst=             kn_anchor_sync | htx_anchor_sync: tra neo theo MST (404 nếu không có)
+//	POST /v1/connector/htx-anchors                  App KN (kn_anchor_sync) hoặc MKG (mkg_anchor_sync, #329): lập HTX tạm
+//	                                                {name, admin_unit_code, mst?} — Idempotency-Key bắt buộc,
+//	                                                created_by_kind = kn | mkg theo vai; trùng MST → 409 kèm existing_anchor_id
+//	GET  /v1/connector/htx-anchors?mst=             kn_anchor_sync | mkg_anchor_sync | htx_anchor_sync: tra neo theo MST
+//	                                                (404 nếu không có)
 //	POST /v1/connector/htx-anchors/{anchor_id}/claim App HTX (htx_anchor_sync): nhận quyền {account_ref, verified_mst,
 //	                                                verification_ref, target_org_ref?}
 

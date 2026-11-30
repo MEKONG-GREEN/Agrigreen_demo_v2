@@ -136,6 +136,7 @@
       { "name": "map_consumer", "description": "Ứng dụng tiêu thụ (TMS — mkg/logistics) đọc bản đồ chuẩn hóa GET /v1/geo/standard-map bằng tài khoản dịch vụ (GIS US-INT-02). Chỉ lớp nền không định danh, không có thửa" },
       { "name": "mkg_sync", "description": "Tài khoản dịch vụ tenant MKG (client agrigreen-mkg-sync): đọc bề mặt đối tác /v1/partner/* (danh bạ HTX, thửa, ngày thu hoạch, phản hồi HTX) — chỉ khi tenant chương trình đã duyệt cấp quyền chia sẻ loại đó (ADR-0020)" },
       { "name": "kn_anchor_sync", "description": "Tài khoản dịch vụ bộ nối App Khuyến nông (client credentials, #316): chỉ tạo neo HTX tạm và tra neo theo MST ở /v1/connector/htx-anchors, trong phạm vi org_ref; mọi lời gọi ghi vết kiểm toán (ADR-0061)" },
+      { "name": "mkg_anchor_sync", "description": "Tài khoản dịch vụ MKG (client agrigreen-mkg-anchor, #329): chỉ lập HTX tạm (created_by_kind = mkg) và tra neo theo MST ở /v1/connector/htx-anchors, phạm vi cả tenant; mọi lời gọi ghi vết kiểm toán (ADR-0061)" },
       { "name": "htx_anchor_sync", "description": "Tài khoản dịch vụ hệ HTX (client credentials, #316; realm htx và client ở #323): chỉ tra neo HTX theo MST và nhận quyền ở /v1/connector/htx-anchors; mọi lời gọi ghi vết kiểm toán (ADR-0061)" },
       { "name": "kn_grant_reader", "description": "Tài khoản dịch vụ bộ nối App KN (client agrigreen-kn-connector, ADR-0061): đọc cấp quyền chia sẻ KN nhận và trường được chia sẻ. Không đề xuất, duyệt, thu hồi" },
       { "name": "kn_plot_import", "description": "Tài khoản dịch vụ bộ nối App KN (client agrigreen-kn-connector, ADR-0061): nhập thửa HTX vừa nhận quyền vào pf/geo (một lần, có đối soát). Không sửa thửa khác" },
@@ -169,6 +170,12 @@
       "enabled": true,
       "serviceAccountClientId": "agrigreen-kn-connector",
       "realmRoles": ["kn_anchor_sync", "kn_grant_reader", "kn_plot_import"]
+    },
+    {
+      "username": "service-account-agrigreen-mkg-anchor",
+      "enabled": true,
+      "serviceAccountClientId": "agrigreen-mkg-anchor",
+      "realmRoles": ["mkg_anchor_sync"]
     }
   ],
   "defaultRole": { "name": "default-roles-agrigreen", "composite": true },
@@ -514,6 +521,19 @@
       "clientId": "agrigreen-kn-connector",
       "name": "Bộ nối App KN (APP_KN) — tài khoản dịch vụ gọi nền dùng chung (ADR-0061)",
       "description": "Client credentials, không đăng nhập người dùng, bí mật do Keycloak sinh. Chỉ vai kn_anchor_sync, kn_grant_reader, kn_plot_import; KHÔNG manage-users/realm-management. tenant_id của service account đặt theo tenant KN.",
+      "enabled": true,
+      "publicClient": false,
+      "clientAuthenticatorType": "client-secret",
+      "serviceAccountsEnabled": true,
+      "standardFlowEnabled": false,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "defaultClientScopes": ["basic", "roles", "agrigreen-claims"]
+    },
+    {
+      "clientId": "agrigreen-mkg-anchor",
+      "name": "MKG — tài khoản dịch vụ lập HTX tạm ở sổ định danh của lõi (#329, ADR-0061)",
+      "description": "Client credentials. Service account: tenant_id = tenant lưu ký sổ neo HTX, không cần org_ref. Chỉ vai mkg_anchor_sync: POST/GET /v1/connector/htx-anchors (created_by_kind = mkg), mọi lời gọi ghi vết kiểm toán.",
       "enabled": true,
       "publicClient": false,
       "clientAuthenticatorType": "client-secret",

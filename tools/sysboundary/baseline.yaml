@@ -9,8 +9,6 @@
 couplings:
   - {rule: import, from: internal/platform/cropcycle/app/service.go, to: internal/platform/cooperative/port, ref: D-01}
   - {rule: import, from: internal/platform/cropcycle/module.go, to: internal/platform/cooperative/port, ref: D-01}
-  - {rule: import, from: internal/platform/mechanization/app/machine_count.go, to: internal/platform/cooperative/port, ref: D-03}
-  - {rule: import, from: internal/platform/mechanization/module.go, to: internal/platform/cooperative/port, ref: D-03}
   - {rule: import, from: internal/platform/notify/app/consume.go, to: internal/platform/cooperative/port, ref: D-05}
   - {rule: import, from: internal/platform/notify/app/consume.go, to: internal/platform/cropcycle/port, ref: D-05 D-07}
   - {rule: import, from: internal/platform/notify/app/consume.go, to: internal/platform/mechanization/port, ref: D-05}

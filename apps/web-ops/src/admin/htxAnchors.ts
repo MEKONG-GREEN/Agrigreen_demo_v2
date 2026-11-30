@@ -51,7 +51,7 @@ export function getAnchor(admin: AdminApiClient, id: string) {
 
 export function createProvisional(
   admin: AdminApiClient,
-  body: { created_by: "kn" | "mkg"; mst?: string; agreement_ref?: string } & (
+  body: { created_by: "kn" | "mkg"; mst?: string; agreement_ref?: string; manual_reason?: string } & (
     | { org_ref: string; new_cooperative?: never }
     | { org_ref?: never; new_cooperative: { name: string; admin_unit_code: string; parent_ref?: string } }
   ),

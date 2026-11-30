@@ -215,7 +215,7 @@ func (s *seeder) staff(ctx context.Context, st StaffPlan, unit string) error {
 
 func (s *seeder) coop(ctx context.Context, plan Plan, cp CommunePlan, c CoopPlan, team string) (string, error) {
 	r, err := s.api.expect(ctx, adminAPI, http.MethodPost, "/v1/htx-anchors", s.key("coop", c.TaxCode), map[string]any{
-		"created_by": "mkg", "mst": c.TaxCode,
+		"created_by": "mkg", "mst": c.TaxCode, "manual_reason": "Dữ liệu tổng hợp (seed-synthetic) lập HTX tạm do MKG",
 		"new_cooperative": map[string]any{"name": c.Name, "admin_unit_code": cp.Code, "parent_ref": team,
 			"representative": map[string]any{"full_name": c.Rep.FullName, "phone": c.Rep.Phone},
 			"profile": map[string]any{"area_ha": c.AreaHa, "established_on": c.Established,
