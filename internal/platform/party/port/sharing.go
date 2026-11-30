@@ -142,13 +142,28 @@ const (
 	KindDPCollectionVolume = "dp_collection_volume"  // số cuộn + diện tích đã gom theo xã × vụ × tháng, ngưỡng k
 	KindDPHubCapacity      = "dp_hub_capacity"       // hub MKG đã công bố, sức chứa danh định, bậc sử dụng
 	KindDPMRVPackageStatus = "dp_mrv_package_status" // trạng thái gói xuất MRV cho đơn vị thẩm định
+	// KindHTXProfile (NDC-SHARE-FIELD-SCOPE, pf 20261130130000; ADR-0061 phụ lục A): hồ sơ của MỘT HTX (Nút
+	// Terms.FieldSubjectRef) cho bên nhận (App KN) theo nhóm trường — đọc qua GET /v1/shared/htx-profiles.
+	KindHTXProfile = "htx_profile"
 )
 
-// ShareKinds là mọi loại hợp lệ (khớp CHECK của migration pf 000042, mở rộng ở pf 000046, pf 000080).
+// Nhóm trường của cấp quyền htx_profile (ADR-0061 phụ lục A). Nhóm 0 (định danh) không cần nhóm — luôn có.
+const (
+	FieldGroupProfile        = "profile"        // nhóm 1: hồ sơ HTX
+	FieldGroupProduction     = "production"     // nhóm 2: số liệu sản xuất tổng hợp theo HTX (không theo hộ/thửa)
+	FieldGroupRepresentative = "representative" // nhóm 3: người đại diện (kho định danh)
+	FieldGroupPlots          = "plots"          // nhóm 3: danh sách thửa
+)
+
+// FieldGroups là mọi nhóm trường hợp lệ (khớp CHECK share_grant_terms_fields).
+var FieldGroups = []string{FieldGroupProfile, FieldGroupProduction, FieldGroupRepresentative, FieldGroupPlots}
+
+// ShareKinds là mọi loại hợp lệ (khớp CHECK của migration pf 000042, mở rộng ở pf 000046, pf 000080, pf 20261130130000).
 var ShareKinds = []string{KindCooperativeDirectory, KindPlotDirectory, KindSeasonHarvestDates, KindHTXCollectionResponses,
 	KindWaterwayRoutes,
 	KindValveHub, KindValveCollection, KindValveMRVEvidence,
-	KindDPCollectionVolume, KindDPHubCapacity, KindDPMRVPackageStatus}
+	KindDPCollectionVolume, KindDPHubCapacity, KindDPMRVPackageStatus,
+	KindHTXProfile}
 
 // DataProductKind trả loại cấp quyền của một sản phẩm dữ liệu Public API: "dp_<product>".
 func DataProductKind(product string) string { return "dp_" + product }

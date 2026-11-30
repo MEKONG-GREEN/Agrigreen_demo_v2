@@ -46,3 +46,23 @@ func verifierFromEnv(ctx context.Context, issuer, audience string, policy authz.
 	}
 	return v.WithMFAPolicy(policy), nil
 }
+
+// htxVerifierFromEnv dựng bộ xác minh token realm htx của hệ HTX (ADR-0061 bổ sung 30/11, #323): issuer
+// AG_OIDC_HTX_ISSUER, khóa từ AG_OIDC_HTX_JWKS_URL nếu đặt (như AG_OIDC_JWKS_URL), cùng audience với realm chính.
+// Vai trong token bị lọc còn authz.HTXRealmRoles. Không đặt AG_OIDC_HTX_ISSUER → nil (không nhận token realm htx).
+func htxVerifierFromEnv(ctx context.Context, audience string, policy authz.MFAPolicy) (*authz.Verifier, error) {
+	issuer := os.Getenv("AG_OIDC_HTX_ISSUER")
+	if issuer == "" {
+		return nil, nil
+	}
+	var v *authz.Verifier
+	if jwks := os.Getenv("AG_OIDC_HTX_JWKS_URL"); jwks != "" {
+		v = authz.NewVerifierWithKeys(issuer, audience, oidc.NewRemoteKeySet(context.WithoutCancel(ctx), jwks))
+	} else {
+		var err error
+		if v, err = authz.NewVerifier(ctx, issuer, audience); err != nil {
+			return nil, err
+		}
+	}
+	return v.WithMFAPolicy(policy).WithRoleAllowlist(authz.HTXRealmRoles), nil
+}

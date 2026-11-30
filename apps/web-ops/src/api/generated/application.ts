@@ -4978,6 +4978,31 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/shared/htx-profiles": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Hồ sơ HTX theo nhóm trường cho bên nhận cấp quyền htx_profile (ADR-0061 phụ lục A)
+         * @description Tài khoản dịch vụ của bên nhận (vai `mkg_sync`). Mỗi phần tử là một cấp quyền `htx_profile` mà tenant người gọi
+         *     đã được duyệt (con trỏ theo `grant_id`). Nhóm 0 (`identity`: MST, mã neo, xã, trạng thái xác nhận, `claimed_at`)
+         *     luôn có, kể cả khi cấp quyền đã thu hồi hoặc hết hạn. Dữ liệu HTX lấy từ view `pf_cooperative_pub.*` do hệ HTX công bố. Nhóm 1 `profile`, nhóm 2 `production` (chỉ tổng hợp theo HTX,
+         *     không hộ, không thửa), nhóm 3 `representative` (kho định danh, nhãn đã che) và `plots` chỉ có khi `grant_status =
+         *     active` và nhóm có trong `field_groups`; còn lại là `null`. Mỗi cấp quyền đọc được ghi một dòng sổ đọc ở tenant
+         *     bên cấp trước khi trả dữ liệu (không ghi được → 503).
+         */
+        get: operations["listSharedHTXProfiles"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/extdata/sources": {
         parameters: {
             query?: never;
@@ -18346,6 +18371,83 @@ export interface components {
             updated_at: string;
             /** Format: uuid */
             updated_by: string;
+        };
+        SharedHTXProfile: {
+            /** Format: uuid */
+            grant_id: string;
+            /** Format: uuid */
+            grantor_tenant_id: string;
+            /**
+             * @description Chỉ active mới có nhóm 1–3
+             * @enum {string}
+             */
+            grant_status: "active" | "revoked" | "expired";
+            /** Format: uuid */
+            cooperative_ref: string;
+            /** @description Nhóm 0 — luôn có */
+            identity: {
+                /** @description MST chuẩn hóa của neo — null tới khi sổ định danh HTX ở lõi (#316) được nối */
+                mst: string | null;
+                /**
+                 * Format: uuid
+                 * @description Mã neo — null tới khi sổ định danh HTX ở lõi (#316) được nối
+                 */
+                anchor_id: string | null;
+                commune_code: string | null;
+                /** @enum {string} */
+                confirmation_status: "confirmed" | "unconfirmed";
+                confirmation_label: string;
+                /** Format: date-time */
+                claimed_at: string | null;
+            };
+            /** @description Nhóm trường có hiệu lực ở lần đọc này (rỗng khi cấp quyền không còn hiệu lực) */
+            field_groups: ("profile" | "production" | "representative" | "plots")[];
+            /** @description Nhóm 1 — do HTX khai */
+            profile: {
+                head_office: string | null;
+                /** Format: date */
+                established_on: string | null;
+                area_ha: string | null;
+                lat: string | null;
+                lon: string | null;
+                member_households: number;
+                /** Format: date-time */
+                updated_at: string | null;
+            } | null;
+            /** @description Nhóm 2 — tổng hợp theo HTX, không hộ, không thửa */
+            production: {
+                plot_count: number;
+                plot_area_ha: string;
+                open_seasons: {
+                    season_code: string;
+                    season_year: number;
+                    variety_code: string;
+                    seasons: number;
+                    area_ha: string;
+                    /** Format: date */
+                    first_sowing_date: string;
+                    /** Format: date */
+                    last_expected_harvest_date: string;
+                    expected_kg: string | null;
+                    actual_kg: string | null;
+                    sop_steps: number;
+                    sop_steps_done: number;
+                }[];
+            } | null;
+            /** @description Nhóm 3 — người đại diện từ kho định danh (nhãn, SĐT đã che) */
+            representative: {
+                label: string;
+                masked_phone: string;
+                unavailable: boolean;
+            } | null;
+            /** @description Nhóm 3 — danh sách thửa, không hình học, không hộ */
+            plots: {
+                /** Format: uuid */
+                plot_ref: string;
+                commune_code: string;
+                status: string;
+                area_ha: string;
+            }[] | null;
         };
         KNCoopMachines: {
             /** Format: uuid */
@@ -37048,6 +37150,36 @@ export interface operations {
             };
             403: components["responses"]["Problem"];
             404: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    listSharedHTXProfiles: {
+        parameters: {
+            query?: {
+                cursor?: string;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Một trang hồ sơ HTX */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: components["schemas"]["SharedHTXProfile"][];
+                        /** Format: uuid */
+                        next_cursor: string | null;
+                    };
+                };
+            };
+            403: components["responses"]["Problem"];
             422: components["responses"]["Problem"];
             503: components["responses"]["Problem"];
         };

@@ -1,0 +1,75 @@
+{
+  "view": "pf_cooperative_pub.v1_shared_profiles",
+  "directive": "pf_cooperative_pub.shared_profiles/v1",
+  "owner": "pf/cooperative",
+  "status": "published",
+  "package": "NDC-SHARE-FIELD-SCOPE (#317)",
+  "migration": "pf 20261130130001",
+  "consumers": [
+    "pf/party: GET /v1/shared/htx-profiles, only after share_grant htx_profile check (r_party via r_cooperative_pub)"
+  ],
+  "purpose": "Group 1 of ADR-0061 annex A: HTX self-declared profile plus active member household count (count only, no list).",
+  "grain": "tenant x cooperative org",
+  "key": [
+    "tenant_id",
+    "org_ref"
+  ],
+  "closed_rule": "Current native projections; no snapshot. Grantee reads only while the grant is active and carries the field group.",
+  "personal_data": false,
+  "columns": [
+    {
+      "name": "tenant_id",
+      "type": "uuid",
+      "nullable": false,
+      "description": "tenant id (custodial)"
+    },
+    {
+      "name": "org_ref",
+      "type": "uuid",
+      "nullable": false,
+      "description": "cooperative org ref"
+    },
+    {
+      "name": "head_office",
+      "type": "text",
+      "nullable": true,
+      "description": "head office address"
+    },
+    {
+      "name": "established_on",
+      "type": "date",
+      "nullable": true,
+      "description": "establishment date"
+    },
+    {
+      "name": "area_ha",
+      "type": "numeric(14,4)",
+      "nullable": true,
+      "description": "registered administrative area (ha)"
+    },
+    {
+      "name": "lat",
+      "type": "numeric(10,7)",
+      "nullable": true,
+      "description": "head office latitude WGS84"
+    },
+    {
+      "name": "lon",
+      "type": "numeric(10,7)",
+      "nullable": true,
+      "description": "head office longitude WGS84"
+    },
+    {
+      "name": "member_households",
+      "type": "bigint",
+      "nullable": false,
+      "description": "active member households (open membership, active household)"
+    },
+    {
+      "name": "updated_at",
+      "type": "timestamp with time zone",
+      "nullable": false,
+      "description": "profile updated at"
+    }
+  ]
+}

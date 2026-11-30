@@ -128,7 +128,28 @@ func Recover(log *slog.Logger) gin.HandlerFunc {
 
 // Authenticate xác minh Bearer token, gắn Principal và tenant vào context.
 // Tenant CHỈ lấy từ token (R-16).
-func Authenticate(v *authz.Verifier) gin.HandlerFunc {
+func Authenticate(v *authz.Verifier) gin.HandlerFunc { return AuthenticateRealms(v) }
+
+// RealmScope là một realm Keycloak phụ mà bề mặt API nhận token (ADR-0061 bổ sung 30/11, #323: realm htx của hệ
+// HTX). Token của realm này chỉ vào được route có mẫu (c.FullPath) bằng hoặc nằm dưới một tiền tố trong Prefixes;
+// route khác → 403. Vai do Verifier lọc (authz.Verifier.WithRoleAllowlist).
+type RealmScope struct {
+	Verifier *authz.Verifier
+	Prefixes []string
+}
+
+func (s RealmScope) allows(route string) bool {
+	for _, p := range s.Prefixes {
+		if route == p || strings.HasPrefix(route, p+"/") {
+			return true
+		}
+	}
+	return false
+}
+
+// AuthenticateRealms như Authenticate, thêm token của các realm phụ trong phạm vi route của từng realm. Token không
+// khớp realm nào → 401.
+func AuthenticateRealms(v *authz.Verifier, scopes ...RealmScope) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		h := c.GetHeader("Authorization")
 		raw, ok := strings.CutPrefix(h, "Bearer ")
@@ -138,6 +159,20 @@ func Authenticate(v *authz.Verifier) gin.HandlerFunc {
 			return
 		}
 		p, err := v.Verify(c.Request.Context(), raw)
+		if err != nil {
+			for _, s := range scopes {
+				sp, serr := s.Verifier.Verify(c.Request.Context(), raw)
+				if serr != nil {
+					continue
+				}
+				if !s.allows(c.FullPath()) {
+					Fail(c, problem.Forbidden.WithDetail("Token của realm này không được dùng cho API này"))
+					return
+				}
+				p, err = sp, nil
+				break
+			}
+		}
 		if err != nil {
 			c.Header("WWW-Authenticate", `Bearer realm="agrigreen", error="invalid_token"`)
 			Fail(c, problem.Unauthenticated.WithDetail("Token không hợp lệ hoặc đã hết hạn"))

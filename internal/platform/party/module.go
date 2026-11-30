@@ -70,7 +70,7 @@ func New(db tenant.Beginner, clk clock.Clock, deps ...Deps) *Module {
 		db:        db,
 		svc:       &app.Service{DB: db, Clock: clk},
 		reg:       reg,
-		share:     &app.Sharing{DB: db, Clock: clk},
+		share:     &app.Sharing{DB: db, Clock: clk, Vault: d.Vault},
 		kn:        kn,
 		mods:      mods,
 		transfers: app.NewTransfers(db, clk, d.Transfers),
@@ -163,6 +163,10 @@ func (m *Module) ConsentStates() port.ConsentStates { return m.reg }
 func (m *Module) UseCoopProfiles(p port.CoopProfiles) {
 	m.reg.Profiles, m.share.Profiles, m.anchor.Profiles = p, p, p
 }
+
+// UseSharedHTX (#317) nối dữ liệu hệ HTX (pf/cooperative) cho hợp đồng đọc hồ sơ HTX dùng chung GET
+// /v1/shared/htx-profiles — lõi chỉ gác bằng cấp quyền htx_profile. Thiếu → 503 party.dependency_unavailable.
+func (m *Module) UseSharedHTX(d port.SharedHTXData) { m.share.HTX = d }
 
 // ScopeResolver cho module khác tính phạm vi theo cây phân cấp (qua port, ADR-0009).
 func (m *Module) ScopeResolver() port.ScopeResolver { return m.reg }

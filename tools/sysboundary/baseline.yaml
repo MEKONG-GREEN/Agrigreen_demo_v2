@@ -9,8 +9,6 @@
 couplings:
   - {rule: import, from: internal/platform/cropcycle/app/service.go, to: internal/platform/cooperative/port, ref: D-01}
   - {rule: import, from: internal/platform/cropcycle/module.go, to: internal/platform/cooperative/port, ref: D-01}
-  - {rule: import, from: internal/platform/mechanization/app/machine_count.go, to: internal/platform/cooperative/port, ref: D-03}
-  - {rule: import, from: internal/platform/mechanization/module.go, to: internal/platform/cooperative/port, ref: D-03}
   - {rule: name, from: internal/platform/party/module.go, to: ValveGrants, ref: D-40}
   - {rule: name, from: internal/platform/party/port/sharing.go, to: ValveGrants, ref: D-40}
   - {rule: name, from: internal/platform/party/port/sharing.go, to: htx_collection_responses, ref: D-40}

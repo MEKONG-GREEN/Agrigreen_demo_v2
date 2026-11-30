@@ -25,6 +25,9 @@ import (
 type Deps struct {
 	Log      *slog.Logger
 	Verifier *authz.Verifier
+	// HTXVerifier (tùy chọn) xác minh token realm htx của hệ HTX (ADR-0061 bổ sung 30/11, #323): chỉ Application API
+	// nhận, chỉ trong htxRealmPrefixes; Admin API không nhận. Nil → không nhận token realm htx.
+	HTXVerifier *authz.Verifier
 	// Ops là pool vai đăng nhập đơn vị (app_platform); idempotency chạy SET LOCAL ROLE r_ops — chỉ bảng vận hành schema shared (W2.6).
 	Ops     *pgxpool.Pool
 	Modules []httpx.Module
@@ -92,11 +95,39 @@ func NewRouter(d Deps) *gin.Engine {
 			p.RegisterPublic(pub)
 		}
 	}
-	v1 := r.Group("/v1", chain(d, httpx.Authenticate(d.Verifier))...)
+	var scopes []httpx.RealmScope
+	if d.HTXVerifier != nil {
+		scopes = append(scopes, httpx.RealmScope{Verifier: d.HTXVerifier, Prefixes: htxRealmPrefixes})
+	}
+	v1 := r.Group("/v1", chain(d, httpx.AuthenticateRealms(d.Verifier, scopes...))...)
 	for _, m := range d.Modules {
 		m.RegisterApp(v1)
 	}
 	return r
+}
+
+// htxRealmPrefixes là nhóm API của hệ HTX mà token realm htx được gọi (#323): route App HTX (apps/htx-app,
+// packages/agrigreen_mobile) và web /htx (apps/web-ops/src/app/htx) dùng. Trong nhóm, quyền vẫn theo vai như cũ;
+// ngoài nhóm (API vận hành, MKG, KN, lõi khác) → 403.
+var htxRealmPrefixes = []string{
+	"/v1/me",
+	"/v1/cooperatives",
+	"/v1/households",
+	"/v1/farmer",
+	"/v1/farmer-accounts",
+	"/v1/cropcycle",
+	"/v1/bilateral",
+	"/v1/plots",
+	"/v1/geo/gps-fixes",
+	"/v1/masterdata",
+	"/v1/documents",
+	"/v1/files",
+	"/v1/reports",
+	"/v1/notifications",
+	"/v1/devices",
+	"/v1/sync",
+	"/v1/connector/htx-anchors",
+	"/v1/connector/geo/plot-imports",
 }
 
 // publicRoutes (tùy chọn) là module có route công khai trên Application API.
