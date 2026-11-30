@@ -7,8 +7,6 @@ import (
 	"github.com/google/uuid"
 
 	contentport "github.com/MEKONG-GREEN/Agrigreen_demo_v2/internal/platform/content/port"
-	coopport "github.com/MEKONG-GREEN/Agrigreen_demo_v2/internal/platform/cooperative/port"
-	mechport "github.com/MEKONG-GREEN/Agrigreen_demo_v2/internal/platform/mechanization/port"
 	meteringport "github.com/MEKONG-GREEN/Agrigreen_demo_v2/internal/platform/metering/port"
 	mrvport "github.com/MEKONG-GREEN/Agrigreen_demo_v2/internal/platform/mrv/port"
 	"github.com/MEKONG-GREEN/Agrigreen_demo_v2/internal/platform/notify/port"
@@ -83,29 +81,6 @@ func DocumentTemplate(p contentport.DocumentPublishedV1, occurred time.Time) Tem
 		DeepLink: "/documents/" + id.String(), SubjectRef: ref(id), CreatedAt: ParseTime(p.PublishedAt, occurred)}
 }
 
-// HouseholdRegisteredTemplate: nông hộ mới đăng ký từ App HTX (KN US-HTX-05) — không
-// nhập lại tay; hồ sơ mang đúng mã định danh chung household_ref. Không có PII.
-func HouseholdRegisteredTemplate(p coopport.HouseholdRegisteredV1, occurred time.Time) Template {
-	return Template{Kind: port.KindHouseholdRegistered, Severity: port.SeverityNormal, Title: "Nông hộ mới đăng ký từ App HTX",
-		Body:     fmt.Sprintf("Xã %s: hồ sơ nông hộ đã đồng bộ vào App Khuyến nông, không cần nhập lại.", p.CommuneCode),
-		DeepLink: "/households/" + p.HouseholdRef.String(), SubjectRef: ref(p.HouseholdRef), CreatedAt: ParseTime(p.EventTime, occurred)}
-}
-
-var membershipLabel = map[string]string{
-	coopport.MembershipJoined: "vào HTX", coopport.MembershipLeft: "rời HTX", coopport.MembershipTransferred: "chuyển HTX",
-}
-
-// MembershipChangedTemplate: nông hộ vào/rời/chuyển HTX (KN US-HTX-05).
-func MembershipChangedTemplate(p coopport.HouseholdMembershipChangedV1, occurred time.Time) Template {
-	label := membershipLabel[p.Change]
-	if label == "" {
-		label = "đổi thành viên HTX"
-	}
-	return Template{Kind: port.KindHouseholdMembershipChanged, Severity: port.SeverityNormal, Title: "Nông hộ trong địa bàn " + label,
-		Body:     fmt.Sprintf("Xã %s, hiệu lực từ %s.", p.CommuneCode, p.EffectiveDate),
-		DeepLink: "/households/" + p.HouseholdRef.String(), SubjectRef: ref(p.HouseholdRef), CreatedAt: ParseTime(p.EventTime, occurred)}
-}
-
 // ConflictTemplate: xung đột đồng bộ chờ xử lý (C-8).
 func ConflictTemplate(p syncport.ConflictOpenedV1, occurred time.Time) Template {
 	return Template{Kind: port.KindSyncConflict, Severity: port.SeverityNormal, Title: "Xung đột đồng bộ cần xử lý",
@@ -128,15 +103,6 @@ func DeadLetterTemplate(p syncport.IntegrationDeadLetteredV1, occurred time.Time
 		Body: fmt.Sprintf("Nguồn %s không xử lý được sự kiện %s sau %d lần thử (mã lỗi %s). Kiểm tra màn Giám sát đồng bộ và runbook hàng đợi.",
 			p.Source, p.EventType, p.DeliveryCount+1, p.ErrorCode),
 		DeepLink: "/sync/integrations/" + p.FailureID.String(), SubjectRef: ref(p.FailureID), CreatedAt: ParseTime(p.RecordedAt, occurred)}
-}
-
-// AreaFeedStaleTemplate: dữ liệu diện tích vụ App HTX quá ngưỡng độ tươi (CGH FN-07) → Admin CGH.
-func AreaFeedStaleTemplate(p mechport.AreaFeedStaleV1, occurred time.Time) Template {
-	return Template{Kind: port.KindAreaFeedStale, Severity: port.SeverityNormal,
-		Title: "Dữ liệu App HTX chưa cập nhật quá ngưỡng độ tươi",
-		Body: fmt.Sprintf("Lần đồng bộ diện tích vụ gần nhất lúc %s, quá %s giờ — Bản đồ CGH đang dùng dữ liệu nhập tay dự phòng.",
-			viTime(ParseTime(p.LastSyncAt, occurred)), p.ThresholdHours),
-		DeepLink: "/mechanization/area-sync-log", CreatedAt: ParseTime(p.DetectedAt, occurred)}
 }
 
 // EgressAnomalyTemplate: khối lượng xuất dữ liệu bất thường lần đầu trong ngày (G5, ADR-0024 — DLP)

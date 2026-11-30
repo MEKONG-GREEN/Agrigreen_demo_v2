@@ -10,6 +10,9 @@ import (
 
 	"github.com/MEKONG-GREEN/Agrigreen_demo_v2/internal/kn/extension"
 	"github.com/MEKONG-GREEN/Agrigreen_demo_v2/internal/kn/price"
+	"github.com/MEKONG-GREEN/Agrigreen_demo_v2/internal/platform/cooperative"
+	"github.com/MEKONG-GREEN/Agrigreen_demo_v2/internal/platform/cropcycle"
+	"github.com/MEKONG-GREEN/Agrigreen_demo_v2/internal/platform/mechanization"
 	"github.com/MEKONG-GREEN/Agrigreen_demo_v2/internal/platform/notify"
 	"github.com/MEKONG-GREEN/Agrigreen_demo_v2/internal/platform/notify/port"
 	"github.com/MEKONG-GREEN/Agrigreen_demo_v2/internal/shared/clock"
@@ -28,7 +31,9 @@ func descriptors(t *testing.T, consumers []notify.Consumer) []port.ConsumerDefin
 }
 
 func TestOwnedNotificationConsumersMatchLegacy(t *testing.T) {
-	regs := []port.ConsumerRegistration{extension.NotificationConsumers(), price.NotificationConsumers()}
+	// NDC-MKG-NOTIFY-REG: HTX, MKG, CGH bổ sung sự kiện vào nhóm 5, 6, 8 — danh mục hàng đợi không đổi.
+	regs := []port.ConsumerRegistration{extension.NotificationConsumers(), price.NotificationConsumers(),
+		cooperative.NotificationConsumers(), cropcycle.NotificationConsumers(), mechanization.NotificationConsumers()}
 	defs, events := 0, 0
 	for _, r := range regs {
 		defs += len(r.Definitions)
@@ -36,8 +41,8 @@ func TestOwnedNotificationConsumersMatchLegacy(t *testing.T) {
 			events += len(d.Events)
 		}
 	}
-	if defs != 6 || events != 22 {
-		t.Fatalf("owner metadata must have6groups/22events: %d/%d", defs, events)
+	if defs != 10 || events != 30 {
+		t.Fatalf("owner metadata must have 10 definitions/30 events: %d/%d", defs, events)
 	}
 	_, file, _, _ := runtime.Caller(0)
 	raw, err := os.ReadFile(filepath.Join(filepath.Dir(file), "../golden/kn-notify-consumers.json"))

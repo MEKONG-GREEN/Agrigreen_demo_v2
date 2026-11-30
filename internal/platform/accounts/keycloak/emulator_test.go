@@ -39,6 +39,7 @@ func newEmulator(t *testing.T) *emulator {
 	base := "/admin/realms/" + emuRealm
 	mux.HandleFunc("POST /realms/"+emuRealm+"/protocol/openid-connect/token", e.token)
 	mux.HandleFunc("GET "+base+"/users", e.auth(e.find))
+	mux.HandleFunc("GET "+base+"/users/count", e.auth(e.count))
 	mux.HandleFunc("POST "+base+"/users", e.auth(e.create))
 	mux.HandleFunc("GET "+base+"/users/{id}", e.auth(e.get))
 	mux.HandleFunc("PUT "+base+"/users/{id}", e.auth(e.put))
@@ -170,6 +171,21 @@ func (e *emulator) find(w http.ResponseWriter, r *http.Request, _ uuid.UUID) {
 		reps = append(reps, toRep(u))
 	}
 	_ = json.NewEncoder(w).Encode(reps)
+}
+
+// count: GET /users/count trả một số (Keycloak không có exact ở endpoint này; chỉ lọc thuộc tính q).
+func (e *emulator) count(w http.ResponseWriter, r *http.Request, _ uuid.UUID) {
+	q := port.Query{Attributes: map[string]string{}}
+	for _, kv := range strings.Fields(r.URL.Query().Get("q")) {
+		k, val, _ := strings.Cut(kv, ":")
+		q.Attributes[k] = val
+	}
+	n, err := e.mem.CountUsers(r.Context(), q)
+	if err != nil {
+		fail(w, err)
+		return
+	}
+	_ = json.NewEncoder(w).Encode(n)
 }
 
 func (e *emulator) create(w http.ResponseWriter, r *http.Request, _ uuid.UUID) {

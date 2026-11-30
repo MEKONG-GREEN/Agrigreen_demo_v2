@@ -2,6 +2,8 @@ package notify
 
 import (
 	"context"
+	"reflect"
+	"slices"
 	"testing"
 
 	"github.com/MEKONG-GREEN/Agrigreen_demo_v2/internal/platform/notify/port"
@@ -101,5 +103,33 @@ func TestConsumerRegistryAddsOrderedSubscription(t *testing.T) {
 		if c.Name != []string{"fixture.native", "fixture.owned", "fixture.extra"}[i] {
 			t.Fatalf("unstable order: %+v", c)
 		}
+	}
+}
+
+// NDC-MKG-NOTIFY-REG: hệ chủ bổ sung sự kiện vào nhóm đã có (gốc của lõi hoặc của hệ khác) cùng tên VÀ cùng thứ tự —
+// tên hàng đợi đã triển khai giữ nguyên; sự kiện nối theo thứ tự đăng ký; khác thứ tự thì từ chối.
+func TestConsumerRegistryExtendsSameNameAndOrder(t *testing.T) {
+	regs := []port.ConsumerRegistration{
+		{Definitions: []port.ConsumerDefinition{{Name: "fixture.native", Order: 1, Events: []string{"fixture.htx.event"}}, {Name: "fixture.shared", Order: 2, Events: []string{"fixture.htx.other"}}}},
+		{Definitions: []port.ConsumerDefinition{{Name: "fixture.shared", Order: 2, Events: []string{"fixture.mkg.event"}}}},
+	}
+	out := newConsumerRegistry(sampleBaseConsumers(), regs).consumers(func(context.Context, pgx.Tx, outbox.Envelope) error { return nil })
+	if len(out) != 2 || out[0].Name != "fixture.native" || !reflect.DeepEqual(out[0].Events, []string{"fixture.native.event", "fixture.htx.event"}) ||
+		out[1].Name != "fixture.shared" || !reflect.DeepEqual(out[1].Events, []string{"fixture.htx.other", "fixture.mkg.event"}) {
+		t.Fatalf("extended groups: %+v", out)
+	}
+	for _, bad := range []port.ConsumerDefinition{
+		{Name: "fixture.shared", Order: 3, Events: []string{"fixture.mkg.late"}},
+		{Name: "fixture.shared", Order: 2},
+		{Name: "fixture.shared", Order: 2, Events: []string{"fixture.htx.other"}},
+	} {
+		func() {
+			defer func() {
+				if recover() == nil {
+					t.Fatalf("invalid extension accepted: %+v", bad)
+				}
+			}()
+			newConsumerRegistry(sampleBaseConsumers(), append(slices.Clone(regs), port.ConsumerRegistration{Definitions: []port.ConsumerDefinition{bad}}))
+		}()
 	}
 }

@@ -70,7 +70,7 @@ func TestFarmLogNotificationsHTXUSLOG05(t *testing.T) {
 	}
 	rec(false)
 	in := mgrA.inbox()
-	if len(in) != 1 || in[0]["kind"] != port.KindFarmLogPending || in[0]["topic"] != true ||
+	if len(in) != 1 || in[0]["kind"] != coopport.KindFarmLogPending || in[0]["topic"] != true ||
 		in[0]["deep_link"] != "/cropcycle/farm-logs/"+logID.String() || !strings.Contains(in[0]["body"].(string), "cảnh báo vị trí") {
 		t.Fatalf("quản lý HTX A: %v", in)
 	}
@@ -93,14 +93,14 @@ func TestFarmLogNotificationsHTXUSLOG05(t *testing.T) {
 	}
 	review(coopport.LogNeedsSupplement)
 	in = farmer.inbox()
-	if len(in) != 1 || in[0]["kind"] != port.KindFarmLogReviewed || in[0]["topic"] != false || !strings.Contains(in[0]["title"].(string), "cần bổ sung") ||
+	if len(in) != 1 || in[0]["kind"] != coopport.KindFarmLogReviewed || in[0]["topic"] != false || !strings.Contains(in[0]["title"].(string), "cần bổ sung") ||
 		strings.Contains(in[0]["body"].(string), note) {
 		t.Fatalf("nông dân nhận yêu cầu bổ sung (không lộ ghi chú): %v", in)
 	}
 	if err := f.flushPush(f.tenant); err != nil {
 		t.Fatal(err)
 	}
-	if msgs := f.pusher.messages(); len(msgs) != 1 || msgs[0].Kind != port.KindFarmLogReviewed {
+	if msgs := f.pusher.messages(); len(msgs) != 1 || msgs[0].Kind != coopport.KindFarmLogReviewed {
 		t.Fatalf("đẩy tới máy nông dân: %v", msgs)
 	}
 	// Giao lặp cùng sự kiện → không trùng.
@@ -139,7 +139,7 @@ func TestSeasonOpenedByFarmerNotifiesManagerHTXUSSEASON01(t *testing.T) {
 	open(false)
 	open(true)
 	in := mgr.inbox()
-	if len(in) != 1 || in[0]["kind"] != port.KindSeasonOpened || !strings.Contains(in[0]["body"].(string), "OM5451") {
+	if len(in) != 1 || in[0]["kind"] != coopport.KindSeasonOpened || !strings.Contains(in[0]["body"].(string), "OM5451") {
 		t.Fatalf("quản lý HTX nhận vụ mới: %v", in)
 	}
 }

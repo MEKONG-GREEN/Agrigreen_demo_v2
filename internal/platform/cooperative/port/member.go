@@ -16,6 +16,13 @@ const (
 	EventHouseholdMembershipChanged = "pf.party.household.membership_changed"
 )
 
+// Loại thông báo nông hộ (cột kind của pf_notify.notification, migration 000028): nông hộ mới từ App HTX, nông hộ
+// vào/rời/chuyển HTX → cán bộ khuyến nông của xã (KN US-HTX-05). Hệ HTX đăng ký qua pf/notify (NDC-MKG-NOTIFY-REG).
+const (
+	KindHouseholdRegistered        = "household_registered"
+	KindHouseholdMembershipChanged = "household_membership_changed"
+)
+
 // Nguồn đăng ký nông hộ (trường source của HouseholdRegisteredV1).
 const (
 	HouseholdSourceHTXApp = "htx_app" // quản lý HTX trên App HTX

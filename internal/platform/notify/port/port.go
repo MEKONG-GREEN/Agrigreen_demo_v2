@@ -22,26 +22,9 @@ const (
 	KindDocument       = "document"        // tài liệu/tin mới hoặc cập nhật (US-LIB-06)
 	KindSyncConflict   = "sync_conflict"   // xung đột đồng bộ chờ xử lý (C-8)
 	KindOrgDeactivated = "org_deactivated" // tổ chức bị vô hiệu hóa
-	// KindHouseholdRegistered / KindHouseholdMembershipChanged: nông hộ mới từ App HTX,
-	// nông hộ vào/rời/chuyển HTX → cán bộ khuyến nông của xã (KN US-HTX-05, migration 000028).
-	KindHouseholdRegistered        = "household_registered"
-	KindHouseholdMembershipChanged = "household_membership_changed"
-	// KindFarmLogPending: nông dân ghi nhật ký canh tác → quản lý HTX "nhật ký chờ duyệt"
-	// (HTX US-LOG-05; migration 000029).
-	KindFarmLogPending = "farm_log_pending"
-	// KindFarmLogReviewed: kết quả duyệt nhật ký → người ghi (HTX US-LOG-05 AC-3).
-	KindFarmLogReviewed = "farm_log_reviewed"
-	// KindSeasonOpened: nông dân tự mở vụ → quản lý HTX (HTX US-SEASON-01).
-	KindSeasonOpened = "season_opened"
 	// KindIntegrationDeadLettered: một sự kiện đồng bộ tích hợp hết số lần thử và vào hàng chờ
 	// lỗi (DLQ) → Admin nền tảng (GIS US-SYNC-02 AC-1; migration 000034).
 	KindIntegrationDeadLettered = "integration_dead_lettered"
-	// KindAreaFeedStale: dữ liệu diện tích vụ App HTX quá ngưỡng độ tươi → Admin CGH (CGH FN-07 AC-02/AC-03).
-	KindAreaFeedStale = "area_feed_stale"
-	// KindCollectionSchedule: MKG công bố / đổi lịch gom rơm của HTX → quản lý HTX (G3-2; migration 000041).
-	KindCollectionSchedule = "collection_schedule"
-	// KindCollectionStatement: MKG gửi bảng kê số cuộn (hoặc bản sửa) → quản lý HTX xác nhận / tranh chấp (G3-2).
-	KindCollectionStatement = "collection_statement"
 	// KindMRVUrgent: minh chứng sâu bệnh/thiên tai tự gắn nhãn "Cảnh báo khẩn" → người duyệt + quản trị
 	// TTKN tỉnh của địa bàn (KN US-MRV-04; migration 000045).
 	KindMRVUrgent = "mrv_urgent"
@@ -89,12 +72,13 @@ const (
 const (
 	ConsumerContent = "pf.notify.content"
 	ConsumerSync    = "pf.notify.sync"
-	ConsumerParty   = "pf.notify.party"
-	ConsumerPush    = "pf.notify.push"
-	// ConsumerCropCycle: nhật ký chờ duyệt, kết quả duyệt, nông dân mở vụ (App HTX, G2).
+	// ConsumerParty (thứ tự 5): tổ chức bị vô hiệu hóa; hệ HTX đăng ký thêm sự kiện nông hộ (NDC-MKG-NOTIFY-REG).
+	ConsumerParty = "pf.notify.party"
+	ConsumerPush  = "pf.notify.push"
+	// ConsumerCropCycle (thứ tự 6): nhóm do hệ chủ đăng ký — nhật ký, mở vụ (HTX), lịch gom, bảng kê (MKG).
 	ConsumerCropCycle = "pf.notify.cropcycle"
-	// ConsumerIntegration: cảnh báo Admin về đồng bộ tích hợp — sự kiện vào DLQ (GIS US-SYNC-02),
-	// dữ liệu App HTX quá hạn độ tươi (CGH FN-07).
+	// ConsumerIntegration (thứ tự 8): cảnh báo Admin về đồng bộ tích hợp — sự kiện vào DLQ (GIS US-SYNC-02); hệ CGH
+	// đăng ký thêm dữ liệu App HTX quá hạn độ tươi (CGH FN-07).
 	ConsumerIntegration = "pf.notify.integration"
 	// ConsumerMRV: cảnh báo MRV (pf.mrv.alert.raised) — nhãn khẩn, bất thường AWD, leo thang quá hạn (G3).
 	ConsumerMRV = "pf.notify.mrv"

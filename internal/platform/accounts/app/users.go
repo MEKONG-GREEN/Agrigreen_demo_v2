@@ -112,7 +112,7 @@ func (s *Service) create(ctx context.Context, a *actor, in CreateInput) (Result,
 	acts := domain.RequiredActionsWithCatalog(pr.roles, s.RoleCatalog())
 	id, err := s.Dir.CreateUser(ctx, port.NewUser{
 		Username: pr.prof.Username, Email: pr.prof.Email, FirstName: pr.prof.FirstName, LastName: pr.prof.LastName,
-		Phone: pr.prof.Phone, TenantID: a.p.TenantID, OrgRef: pr.org, RequiredActions: acts,
+		Phone: pr.prof.Phone, TenantID: a.p.TenantID, OrgRef: pr.org, RequiredActions: acts, Roles: pr.roles,
 	})
 	if err != nil {
 		return Result{}, dirErr(err)
