@@ -69,10 +69,10 @@ func seedSharedHTX(t *testing.T, admin *pgxpool.Pool, tid, coop1, coop2 uuid.UUI
 	 sop_steps_done,sop_mandatory_done,approved_logs,pending_logs)
 	 VALUES($1,$2,$3,$4,$5,'30001','DX',2026,'OM5451','open',2.5,4200.500,NULL,20,0,7,0,0,0)`, tid, season, p1, ids.New(), coop1)
 	anchor := ids.New()
-	exec(`INSERT INTO pf_coop.htx_anchor(tenant_id,anchor_id,anchor_key,mst,status,created_by_kind,created_by,
+	exec(`INSERT INTO pf_party.htx_anchor(tenant_id,anchor_id,anchor_key,mst,status,created_by_kind,created_by,
 	 provisional_org_ref,org_ref,htx_account_ref,claimed_at,claimed_by,last_event_id,last_seq)
 	 VALUES($1,$2,'0312345678','0312345678','claimed','kn',$3,$4,$4,$5,$6,$3,$7,2)`, tid, anchor, actor, coop1, ids.New(), claimed, ids.New())
-	exec(`INSERT INTO pf_coop.htx_anchor_alias(tenant_id,org_ref,anchor_id,role,event_id) VALUES($1,$2,$3,'provisional',$4)`, tid, coop1, anchor, ids.New())
+	exec(`INSERT INTO pf_party.htx_anchor_alias(tenant_id,org_ref,anchor_id,role,event_id) VALUES($1,$2,$3,'provisional',$4)`, tid, coop1, anchor, ids.New())
 }
 
 func TestSharedHTX_NDC317(t *testing.T) {
