@@ -41,6 +41,9 @@ type Deps struct {
 	// Farmers (tùy chọn): nông hộ của tài khoản nông dân (pf/accounts) — vai farmer đọc log
 	// GPS của mình (HTX US-GPS-03). Gốc lắp ráp nối sau khi dựng pf/accounts (UseFarmers).
 	Farmers port.FarmerHouseholds
+	// Anchors (#319): trạng thái neo HTX ở sổ định danh lõi (pf/party) — lớp hình học dùng chung chỉ nhận thửa của neo đã
+	// nhận quyền. Thiếu → POST /v1/connector/geo/plot-imports trả 503.
+	Anchors partyport.HTXAnchors
 }
 
 // Module là pf/geo đã nối.
@@ -50,7 +53,7 @@ type Module struct{ svc *app.Service }
 func New(db tenant.Beginner, clk clock.Clock, deps Deps) *Module {
 	db = forModule(db)
 	return &Module{svc: &app.Service{DB: db, Clock: clk, Scope: deps.Scope, Params: deps.Params, Units: deps.AdminUnits,
-		Farmers: deps.Farmers}}
+		Farmers: deps.Farmers, Anchors: deps.Anchors}}
 }
 
 // RegisterApp gắn route Application API.

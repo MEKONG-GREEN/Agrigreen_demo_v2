@@ -31,5 +31,6 @@ Nguồn: [g1-conventions §4](../../docs/dev/g1-conventions.md), [docs/errors.md
 - Kiểm dữ liệu vào ở server; lỗi theo trường trả `422 validation_failed` kèm `errors[]`.
 
 ## Sự kiện
-- Tên `pf.<module>.<thực thể>.<động từ quá khứ>`; schema `contracts/events/<tên>.v1.json`; struct payload trong `port/` có chú thích `//ag:event <tên> v1`. Rồi chạy `modgen`, `contractcheck`.
+- Tên `pf.<module>.<thực thể>.<động từ quá khứ>`; schema `contracts/events/<tên>.v1.json`; struct payload trong `port/` có chú thích `//ag:event <tên> v1`. Rồi chạy `eventgen`, `modgen`, `contractcheck`.
+- Bên tiêu thụ ở hệ khác (HTX, CGH, MKG, lõi) giải payload bằng kiểu sinh ở `contracts/events` (`events.<Tên>V<N>`, `events.Event<Tên>`), không import port của module phát chỉ để lấy kiểu (#326).
 - View công bố: schema `pf_<module>_pub`, tên `v<N>_<tên>`, khai `//ag:pubview` trong `port/pub.go`, hợp đồng cột ở `contracts/pubview/`. Đổi hợp đồng = view `v<N+1>_` mới; không PII.

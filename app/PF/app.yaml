@@ -50,6 +50,8 @@ roles:
   - vault_pubkey_sync
   - kn_anchor_sync # tài khoản dịch vụ bộ nối App KN: /v1/connector/htx-anchors (#316, ADR-0061)
   - htx_anchor_sync # tài khoản dịch vụ hệ HTX: tra MST, nhận quyền ở /v1/connector/htx-anchors (#316; realm htx ở #323)
+  - kn_plot_import # tài khoản dịch vụ bộ nối App KN: nhập thửa vào lớp hình học dùng chung /v1/connector/geo/plot-imports (#319)
+  - htx_plot_import # tài khoản dịch vụ hệ HTX: đẩy thửa vào lớp hình học dùng chung /v1/connector/geo/plot-imports (#319)
 landing: # web-ops homeFor: mục đầu tiên vai thấy
   platform_admin: /
   account_admin: /quan-tri/tai-khoan

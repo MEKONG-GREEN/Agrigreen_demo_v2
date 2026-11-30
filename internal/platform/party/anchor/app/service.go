@@ -373,6 +373,23 @@ func (s *Service) insertAnchor(ctx context.Context, tx pgx.Tx, p authz.Principal
 	return a, nil
 }
 
+var _ partyport.HTXAnchors = (*Service)(nil)
+
+// AnchorState cài đặt partyport.HTXAnchors (#319): trạng thái neo trong tenant của context, không kiểm vai.
+func (s *Service) AnchorState(ctx context.Context, id uuid.UUID) (partyport.HTXAnchorState, bool, error) {
+	var st partyport.HTXAnchorState
+	found := false
+	err := tenant.FromCtxTx(ctx, s.DB, func(tx pgx.Tx) error {
+		a, err := store.ByID(ctx, tx, id, false)
+		if err != nil || a == nil {
+			return err
+		}
+		st, found = partyport.HTXAnchorState{AnchorID: a.AnchorID, OrgRef: a.OrgRef, Status: a.Status}, true
+		return nil
+	})
+	return st, found, err
+}
+
 // Get đọc một neo kèm sổ (vết kiểm toán).
 func (s *Service) Get(ctx context.Context, id uuid.UUID) (Anchor, []store.Event, error) {
 	p, err := authz.Require(ctx, readRoles...)

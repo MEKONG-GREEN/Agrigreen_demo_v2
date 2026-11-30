@@ -25,6 +25,7 @@ func (h Handler) RegisterApp(rg *gin.RouterGroup) {
 	rg.GET("/geo/admin-boundaries/:code", h.adminBoundary)
 	h.registerG1(rg)
 	h.registerG2App(rg)
+	rg.POST("/connector/geo/plot-imports", h.importSharedPlots) // #319: lớp hình học dùng chung (tài khoản dịch vụ các hệ)
 }
 
 // MaxImportBody là giới hạn thân request của đường nhập tệp (kho/Hub).

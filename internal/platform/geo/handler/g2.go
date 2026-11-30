@@ -793,6 +793,12 @@ func (h Handler) layers(c *gin.Context) {
 	if out.Roads != nil {
 		res["roads"] = roadPageDTO(*out.Roads, bb.Limit)
 	}
+	if want[app.LayerSharedPlots] { // #319: chỉ có khi yêu cầu; null khi zoom chưa đủ
+		res["shared_plots"] = nil
+		if out.SharedPlots != nil {
+			res["shared_plots"] = sharedPlotPageDTO(*out.SharedPlots)
+		}
+	}
 	c.JSON(http.StatusOK, res)
 }
 

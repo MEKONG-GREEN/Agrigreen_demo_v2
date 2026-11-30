@@ -17,4 +17,10 @@ const (
 	// RoleCoopManager là vai quản lý HTX (khai ở pf/party). Người gọi có vai này chỉ thấy
 	// kho/Hub, log GPS gắn với chính HTX mình (Principal.OrgRef).
 	RoleCoopManager = "coop_manager"
+	// RoleExtensionPlotImport: tài khoản dịch vụ bộ nối App KN (client agrigreen-kn-connector, #320) — CHỈ nhập thửa của HTX
+	// vừa nhận quyền vào lớp hình học dùng chung (POST /v1/connector/geo/plot-imports, nguồn kn; #319, ADR-0061 mục 3).
+	RoleExtensionPlotImport = "kn_plot_import"
+	// RoleHTXPlotImport: tài khoản dịch vụ hệ HTX (client realm htx ở #323) — CHỈ đẩy thửa HTX được phép chia sẻ vào lớp
+	// hình học dùng chung (nguồn htx; #319).
+	RoleHTXPlotImport = "htx_plot_import"
 )

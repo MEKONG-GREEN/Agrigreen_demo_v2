@@ -22,7 +22,7 @@ Go modular monolith + PostgreSQL 17/PostGIS + web Next.js + app Flutter. Tổng 
 | `contracts/` | OpenAPI, view `_pub` (`pubview/`), sự kiện, sản phẩm dữ liệu |
 | `apps/web-ops`, `apps/web-internal` | web vận hành / nội bộ MKG (Next.js — đọc [apps/web-ops/AGENTS.md](apps/web-ops/AGENTS.md)) |
 | `apps/field-app`, `packages/agrigreen_mobile` | Flutter |
-| `tools/` | cổng CI: `archlint`, `modgen`, `migratecheck`, `contractcheck`, `knboundary`, `sysboundary`, `docscheck`, `mfaflagcheck`, `docsql` |
+| `tools/` | cổng CI: `archlint`, `modgen`, `migratecheck`, `contractcheck`, `knboundary`, `sysboundary`, `eventgen`, `docscheck`, `mfaflagcheck`, `docsql` |
 | `scripts/` | môi trường dev, sinh mã web; `scripts/workflow/` chứa script ticket/gộp (sau [#142](https://github.com/MEKONG-GREEN/Agrigreen_demo_v2/issues/142)) |
 | `docs/` | ADR, quy ước, runbook, UAT, roadmap |
 
@@ -116,6 +116,7 @@ Khi rebase/xung đột ở các tệp dưới đây: lấy một phía bất k�
 | Tệp | Lệnh sinh lại |
 |---|---|
 | `**/module.yaml`, `internal/shared/modreg/*_gen.go` | `go run ./tools/modgen` (kiểm: `-check`) |
+| `contracts/events/events_gen.go` (kiểu payload sự kiện cho bên tiêu thụ) | `go run ./tools/eventgen` (kiểm: `go test ./tools/eventgen`) |
 | menu/mock/OpenAPI gộp của web (`scripts/gen-module-*.mjs`), `apps/web-ops/src/api/generated/*` | `npm run gen:api` trong `apps/web-ops` (và `apps/web-internal` nếu đổi `mkg-internal.yaml`); kiểm: `npm run check:api` |
 | golden menu `apps/web-ops/src/api/mock/fixtures/kn-menu.json` | `AG_UPDATE_WEB_FIXTURES=1 go test ./internal/platform/party/handler -run TestWebMenuFixture` (cần PG thật) |
 | baseline knboundary | `go run ./tools/knboundary -prune` (chỉ bỏ mục lỗi thời; không thêm) |

@@ -35,6 +35,20 @@ type HTXAnchorClaimedV1 struct {
 	ClaimedAt         string    `json:"claimed_at"`
 }
 
+// HTXAnchorState là trạng thái hiện hành của một neo cho module lõi khác: Nút hiện hành và provisional | claimed.
+type HTXAnchorState struct {
+	AnchorID uuid.UUID
+	OrgRef   uuid.UUID
+	Status   string
+}
+
+// HTXAnchors cho module lõi khác (pf/geo, #319: lớp hình học dùng chung chỉ nhận thửa của neo đã nhận quyền) đọc trạng
+// thái neo trong tenant của context, không đọc bảng pf_party. found = false khi neo không có. Không kiểm vai (bên gọi đã
+// kiểm). Trạng thái chỉ đi provisional → claimed.
+type HTXAnchors interface {
+	AnchorState(ctx context.Context, anchorID uuid.UUID) (st HTXAnchorState, found bool, err error)
+}
+
 // HTXDataCounts là số dòng dữ liệu nghiệp vụ hệ HTX gắn một Nút HTX (báo cáo chuyển chủ và xung đột khi nhận quyền).
 type HTXDataCounts struct {
 	Plots       int64 `json:"plots"`
