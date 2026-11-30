@@ -26,7 +26,10 @@ import (
 
 // ADR-0061 bổ sung 30/11 (#323): realm htx cho người dùng và tài khoản dịch vụ của hệ HTX.
 
-const htxConnector = "agrigreen-htx-connector"
+const (
+	htxConnector = "agrigreen-htx-connector"
+	htxAccounts  = "agrigreen-htx-accounts"
+)
 
 // Realm htx chỉ có vai của hệ HTX (backend cũng chỉ giữ các vai này — authz.HTXRealmRoles); client đăng nhập là PKCE,
 // client dịch vụ chỉ có scope lõi (sổ định danh, lớp hình học chung), không manage-users; không ROPC, không bí mật.
@@ -77,13 +80,25 @@ func TestHTXRealmClientsAndRoles_NDC323(t *testing.T) {
 	if got := slices.Sorted(slices.Values(realmRoles)); !slices.Equal(got, []string{"htx_anchor_sync", "htx_plot_import"}) || len(clientRoles) != 0 {
 		t.Errorf("service account %s: realm=%v client=%v, chỉ được htx_anchor_sync, htx_plot_import", htxConnector, realmRoles, clientRoles)
 	}
+	// #335: pf/accounts quản lý tài khoản HTX bằng client dịch vụ riêng của realm htx — chỉ vai realm-management quản
+	// lý người dùng, không vai realm; bí mật lấy từ biến môi trường lúc nhập realm (placeholder, không giá trị thật).
+	a := realm.client(t, htxAccounts)
+	if !a.Enabled || a.PublicClient || !a.ServiceAccounts || !explicitlyFalse(a.StandardFlow) ||
+		a.Secret == nil || *a.Secret != "${AG_KC_HTX_CLIENT_SECRET}" || !slices.Equal(a.DefaultScopes, []string{"basic", "roles"}) {
+		t.Errorf("%s phải là client confidential chỉ service account, bí mật ${AG_KC_HTX_CLIENT_SECRET}", htxAccounts)
+	}
+	realmRoles, clientRoles = realm.serviceAccount(t, htxAccounts)
+	if len(realmRoles) != 0 || len(clientRoles) != 1 ||
+		!slices.Equal(clientRoles["realm-management"], []string{"manage-users", "view-users", "query-users", "view-events"}) {
+		t.Errorf("service account %s: realm=%v client=%v", htxAccounts, realmRoles, clientRoles)
+	}
 	for _, u := range realm.Users {
-		if u.ServiceAccountClientID != htxConnector {
-			t.Errorf("realm htx chỉ khai service account của %s, có %s", htxConnector, u.Username)
+		if u.ServiceAccountClientID != htxConnector && u.ServiceAccountClientID != htxAccounts {
+			t.Errorf("realm htx chỉ khai service account của %s, %s; có %s", htxConnector, htxAccounts, u.Username)
 		}
 	}
 	for _, c := range realm.Clients {
-		if !explicitlyFalse(c.DirectGrants) || c.Secret != nil {
+		if !explicitlyFalse(c.DirectGrants) || (c.Secret != nil && c.ClientID != htxAccounts) {
 			t.Errorf("client %s của realm htx: direct grant phải tắt, không secret trong repo", c.ClientID)
 		}
 	}
@@ -99,8 +114,13 @@ func TestHTXRealmClientsAndRoles_NDC323(t *testing.T) {
 	}
 	// Triển khai: Compose và VPS nhập realm htx; api-platform và identity-vault nhận issuer htx, api-internal thì không.
 	for file, needles := range map[string][]string{
-		"deploy/vps/prepare.sh":                 {"htx-realm.json"},
-		"deploy/compose/docker-compose.yml":     {"AG_OIDC_HTX_ISSUER: http://localhost:8180/realms/htx", "<<: [*otel-env, *oidc-env, *oidc-htx-env, *s3-env, *kc-admin-env]"},
+		"deploy/vps/prepare.sh": {"htx-realm.json"},
+		"deploy/compose/docker-compose.yml": {"AG_OIDC_HTX_ISSUER: http://localhost:8180/realms/htx", "<<: [*otel-env, *oidc-env, *oidc-htx-env, *s3-env, *kc-admin-env]",
+			// #335: pf/accounts (api-platform, worker qua *kc-admin-env) quản lý tài khoản HTX ở realm htx.
+			"AG_KC_HTX_REALM: htx", "AG_KC_HTX_CLIENT_ID: " + htxAccounts, "AG_KC_HTX_ACTIONS_CLIENT_ID: htx-web",
+			"AG_KC_HTX_CLIENT_SECRET: ${AG_KC_HTX_CLIENT_SECRET:?"},
+		"scripts/gen-dev-secrets.sh":            {"AG_KC_HTX_CLIENT_SECRET="},
+		"scripts/gen-dev-secrets.ps1":           {"AG_KC_HTX_CLIENT_SECRET="},
 		"deploy/compose/docker-compose.vps.yml": {"AG_OIDC_HTX_ISSUER: https://auth.${AG_DOMAIN}/realms/htx"},
 	} {
 		b, err := os.ReadFile(filepath.Join(repoRoot, filepath.FromSlash(file)))

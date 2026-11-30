@@ -798,6 +798,69 @@ jobs:
           KC_URL=$kc KC_TOKEN=$(admtok) AG_HTX_MOVE_CONFIRM=yes sh "$mv" rollback "$dir/plan"
           test -z "$(login htx ci-htx-ropc ci-htx-fa1)"
           test "$(claims "$(login agrigreen agrigreen-seed ci-htx-fa1)" | jq -r .sub)" = "$fa"
+      - name: pf/accounts quản lý tài khoản HTX ở realm htx (issue 335) — Admin API thật trên Keycloak thật
+        run: |
+          set -eu
+          kc=http://127.0.0.1:8180
+          pw=$(sed -n 's/^KEYCLOAK_ADMIN_PASSWORD=//p' deploy/compose/.env | tr -d "'\"")
+          admtok() {
+            curl -fsS --data-urlencode grant_type=password --data-urlencode client_id=admin-cli --data-urlencode username=admin \
+              --data-urlencode "password=$pw" "$kc/realms/master/protocol/openid-connect/token" | jq -r .access_token
+          }
+          get() { curl -fsS -H "Authorization: Bearer $(admtok)" "$kc/admin/realms/$1"; }
+          send() { curl -fsS -X "$1" -H "Authorization: Bearer $(admtok)" -H 'Content-Type: application/json' ${3:+-d "$3"} "$kc/admin/realms/$2"; }
+          cid() { get "$1/clients?clientId=$2" | jq -r '.[0].id'; }
+          # Client dịch vụ pf/accounts của realm htx: manage-users trong realm htx, không vai realm nghiệp vụ.
+          said=$(get "htx/clients/$(cid htx agrigreen-htx-accounts)/service-account-user" | jq -r .id)
+          get "htx/users/$said/role-mappings/clients/$(cid htx realm-management)" | jq -e 'map(.name) | index("manage-users") != null' > /dev/null
+          test "$(get "htx/users/$said/role-mappings/realm" | jq '[.[].name | select(startswith("default-roles") or . == "offline_access" | not)] | length')" = 0
+          # Token platform_admin cho Admin API: client dịch vụ CHỈ của CI (như scripts/dev-edge-bootstrap.sh), tenant ngẫu nhiên,
+          # amr [pwd, otp] gắn cứng (realm Local/CI), bỏ scope agrigreen-claims vì mapper amr của scope đó ghi đè.
+          tid=$(cat /proc/sys/kernel/random/uuid)
+          jq -n --arg t "$tid" '{clientId: "ci-accounts-335", enabled: true, publicClient: false, serviceAccountsEnabled: true,
+            standardFlowEnabled: false, directAccessGrantsEnabled: false, protocolMappers: [
+              {name: "aud", protocol: "openid-connect", protocolMapper: "oidc-audience-mapper",
+               config: {"included.client.audience": "agrigreen-api", "access.token.claim": "true"}},
+              {name: "tenant_id", protocol: "openid-connect", protocolMapper: "oidc-hardcoded-claim-mapper",
+               config: {"claim.name": "tenant_id", "claim.value": $t, "jsonType.label": "String", "access.token.claim": "true"}},
+              {name: "amr-ci", protocol: "openid-connect", protocolMapper: "oidc-hardcoded-claim-mapper",
+               config: {"claim.name": "amr", "claim.value": "[\"pwd\",\"otp\"]", "jsonType.label": "JSON", "access.token.claim": "true"}}]}' |
+            curl -fsS -X POST -H "Authorization: Bearer $(admtok)" -H 'Content-Type: application/json' -d @- "$kc/admin/realms/agrigreen/clients"
+          c=$(cid agrigreen ci-accounts-335)
+          scope=$(get "agrigreen/client-scopes" | jq -r '.[] | select(.name == "agrigreen-claims") | .id')
+          curl -s -o /dev/null -X DELETE -H "Authorization: Bearer $(admtok)" "$kc/admin/realms/agrigreen/clients/$c/default-client-scopes/$scope"
+          csa=$(get "agrigreen/clients/$c/service-account-user" | jq -r .id)
+          send POST "agrigreen/users/$csa/role-mappings/realm" "[$(get agrigreen/roles/platform_admin)]"
+          secret=$(get "agrigreen/clients/$c/client-secret" | jq -r .value)
+          t=$(curl -fsS --data-urlencode grant_type=client_credentials --data-urlencode client_id=ci-accounts-335 \
+            --data-urlencode "client_secret=$secret" "$kc/realms/agrigreen/protocol/openid-connect/token" | jq -r .access_token)
+          # Tài khoản mẫu cùng tenant: quản lý HTX ở realm htx, cán bộ KN ở realm agrigreen.
+          seed() { jq -n --arg n "$2" --arg t "$tid" --arg r "$3" '{ifResourceExists: "FAIL", users: [{username: $n, enabled: true,
+            attributes: {tenant_id: [$t]}, realmRoles: [$r]}]}' | curl -fsS -X POST -H "Authorization: Bearer $(admtok)" \
+              -H 'Content-Type: application/json' -d @- "$kc/admin/realms/$1/partialImport" > /dev/null
+            get "$1/users?exact=true&username=$2" | jq -r '.[0].id'; }
+          cm=$(seed htx ci335-cm coop_manager)
+          kn=$(seed agrigreen ci335-kn kn_officer)
+          # Realms phân trang qua hai realm bằng GET /users/count có lọc thuộc tính q.
+          test "$(get "htx/users/count?q=tenant_id:$tid")" = 1
+          api() { curl -s -o /tmp/r335.json -w '%{http_code}' -X "$1" -H "Authorization: Bearer $t" -H 'Content-Type: application/json' \
+            -H "Idempotency-Key: ci-$(cat /proc/sys/kernel/random/uuid)" ${3:+-d "$3"} "http://127.0.0.1:8082$2"; }
+          # Danh sách của Admin API gồm tài khoản cả hai realm.
+          test "$(api GET '/v1/accounts/users?limit=100')" = 200
+          jq -e --arg a "$cm" --arg b "$kn" '[.items[].id] | index($a) != null and index($b) != null' /tmp/r335.json > /dev/null
+          test "$(api GET "/v1/accounts/users/$cm")" = 200
+          jq -e --arg a "$cm" '.id == $a and .roles == ["coop_manager"]' /tmp/r335.json > /dev/null
+          # Khóa/mở ghi vào đúng realm giữ tài khoản; realm còn lại không có tài khoản đó.
+          enabled() { get "$1/users/$2" | jq -r .enabled; }
+          for x in "htx $cm" "agrigreen $kn"; do
+            set -- $x
+            r=$(api POST "/v1/accounts/users/$2/lock" '{"reason":"Kiểm thử CI khóa tài khoản theo realm"}'); echo "khóa $1 → $r"; test "$r" = 200
+            test "$(enabled "$1" "$2")" = false
+            r=$(api POST "/v1/accounts/users/$2/unlock" '{"reason":"Kiểm thử CI mở khóa tài khoản theo realm"}'); echo "mở $1 → $r"; test "$r" = 200
+            test "$(enabled "$1" "$2")" = true
+          done
+          test "$(curl -s -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $(admtok)" "$kc/admin/realms/agrigreen/users/$cm")" = 404
+          test "$(curl -s -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $(admtok)" "$kc/admin/realms/htx/users/$kn")" = 404
       - name: Audience riêng của api-internal (issue 333) — token client MKG chỉ vào api-internal, token web-ops chỉ vào api-platform
         run: |
           set -eu

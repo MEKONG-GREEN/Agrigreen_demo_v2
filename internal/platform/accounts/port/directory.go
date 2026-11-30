@@ -42,6 +42,9 @@ type NewUser struct {
 	TenantID        uuid.UUID
 	OrgRef          uuid.UUID
 	RequiredActions []string
+	// Roles: vai realm sẽ gán ngay sau khi tạo. Directory nhiều realm (keycloak.Realms, #335) chọn realm theo vai;
+	// bản một realm bỏ qua. Trường này không gán vai — vẫn phải gọi AddRealmRoles.
+	Roles []string
 }
 
 // Query lọc người dùng. Attributes so khớp chính xác (Keycloak q=key:value).
