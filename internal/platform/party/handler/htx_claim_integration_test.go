@@ -11,6 +11,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
+	"github.com/MEKONG-GREEN/Agrigreen_demo_v2/internal/platform/party"
 	"github.com/MEKONG-GREEN/Agrigreen_demo_v2/internal/platform/party/port"
 	"github.com/MEKONG-GREEN/Agrigreen_demo_v2/internal/shared/authz"
 	"github.com/MEKONG-GREEN/Agrigreen_demo_v2/internal/shared/clock"
@@ -65,6 +66,8 @@ func (f *fixture) scalar(tid uuid.UUID, q string, args ...any) string {
 func TestHTXClaimAgreement_NDC318(t *testing.T) {
 	f := newFixture(t)
 	f.mod.UseHTXData(zeroHTXData{})
+	knAgreement := party.ClaimAgreement{PurposeCode: "khuyen-nong", RefPrefix: "TTCS-KN", Label: "App Khuyến nông"} // tenant chưa đặt
+	f.mod.UseClaimAgreement("kn", knAgreement)
 	tr := f.seedTree(f.root())
 	kn := ids.New() // tenant App KN (bên nhận)
 	knSvc := f.as(f.tenant, tr.p89, port.RoleAnchorSync)
@@ -96,7 +99,7 @@ func TestHTXClaimAgreement_NDC318(t *testing.T) {
 			defaults = append(defaults, m["field_group"].(string))
 		}
 	}
-	if agr["offered"] != true || len(tpl) != 4 || !slices.Equal(defaults, []string{"profile", "production"}) || len(st.body["grants"].([]any)) != 0 {
+	if agr["offered"] != true || agr["grantee_label"] != "App Khuyến nông" || agr["purpose_code"] != "khuyen-nong" || len(tpl) != 4 || !slices.Equal(defaults, []string{"profile", "production"}) || len(st.body["grants"].([]any)) != 0 {
 		t.Fatalf("mẫu thỏa thuận: %v", st.body)
 	}
 
@@ -123,7 +126,7 @@ func TestHTXClaimAgreement_NDC318(t *testing.T) {
 		"nhóm lạ":                 {selfClaim("1800318002", true, "finance"), http.StatusUnprocessableEntity, "validation_failed"},
 		"chọn nhóm mà không ký":   {selfClaim("1800318002", false, "profile"), http.StatusUnprocessableEntity, "validation_failed"},
 		"MST khác neo":            {selfClaim("1800318009", true, "profile"), http.StatusUnprocessableEntity, "cooperative.htx_anchor_mst_mismatch"},
-		"chưa cấu hình tenant KN": {selfClaim("1800318002", true, "profile"), http.StatusServiceUnavailable, "party.dependency_unavailable"},
+		"chưa cấu hình tenant KN": {selfClaim("1800318002", true, "profile"), http.StatusServiceUnavailable, "cooperative.htx_anchor_agreement_unavailable"},
 	} {
 		wantCode(t, mgrB.appDo(http.MethodPost, "/v1/htx-claim", c.body), c.status, c.code, what)
 	}
@@ -135,7 +138,8 @@ func TestHTXClaimAgreement_NDC318(t *testing.T) {
 	}
 
 	// --- Ký: nhận quyền + agreement_ref + cấp quyền cho KN trong một giao dịch; gọi lại cùng khóa → cùng kết quả.
-	f.mod.UseKNTenant(kn)
+	knAgreement.Tenant = kn
+	f.mod.UseClaimAgreement("kn", knAgreement)
 	body, _ := json.Marshal(selfClaim("1800318002", true, "plots", "production", "profile"))
 	idem := key()
 	r = mgrB.call(f.app.URL, http.MethodPost, "/v1/htx-claim", idem, "application/json", body)

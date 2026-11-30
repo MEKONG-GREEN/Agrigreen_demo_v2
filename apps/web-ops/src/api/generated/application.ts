@@ -4956,6 +4956,59 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/htx-claim": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Người dùng HTX (coop_manager, #318): neo HTX của Nút mình, mẫu thỏa thuận chia sẻ cho KN, cấp quyền theo thỏa thuận
+         * @description ADR-0061 mục 2 bước 2, 4, 6; phụ lục A. Nút = org_ref của token (realm htx hoặc agrigreen). Nút chưa có neo → 404.
+         *     agreement.offered = true khi bên lập neo có bên nhận thỏa thuận (gốc lắp ráp: neo do App KN lập → tenant App KN) và
+         *     neo chưa nhận quyền. Mẫu: nhóm 1–2 chọn sẵn, mục nhóm 3 HTX tích riêng; nhóm 0 (định danh) luôn có với bên lập neo nên
+         *     không nằm trong mẫu. grants: mọi cấp quyền hồ sơ HTX (htx_profile) của Nút.
+         */
+        get: operations["getHTXClaim"];
+        put?: never;
+        /**
+         * Người dùng HTX (coop_manager, #318): nhận quyền neo theo mã số thuế, ký thỏa thuận chia sẻ cho KN
+         * @description Gọi sổ định danh ở lõi (quy tắc ADR-0052: một lần mỗi neo, lũy đẳng, bên thua 409). Tài khoản coop_manager đã kích hoạt
+         *     trên Nút của neo + MST nhập khớp MST neo là chứng cứ xác minh. agreement.accepted = true → CÙNG giao dịch ghi
+         *     agreement_ref (TTCS-KN/MST/yyyymmdd) vào dòng sổ claimed và tạo share_grant htx_profile cho tenant App KN
+         *     (purpose_code khuyen-nong, basis_ref = agreement_ref, field_groups theo HTX chọn); bên lập neo không có thỏa thuận
+         *     (vd MKG) → 422 cooperative.htx_anchor_agreement_not_offered; chưa cấu hình tenant App KN (AG_KN_TENANT_ID) → 503
+         *     cooperative.htx_anchor_agreement_unavailable (không nhận quyền). Không ký → chỉ nhận quyền, KN chỉ có nhóm 0.
+         */
+        post: operations["claimHTXSelf"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/htx-claim/grants/{grant_id}/revoke": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Người dùng HTX (coop_manager, #318): thu hồi cấp quyền hồ sơ HTX của Nút mình
+         * @description ADR-0061 mục 2 bước 6. Lần đọc kế tiếp của KN (GET /v1/shared/htx-profiles) chỉ còn nhóm 0. Cấp quyền của Nút khác
+         *     → 404. Gọi lại của chính người thu hồi → 200 bản đã thu hồi.
+         */
+        post: operations["revokeHTXAgreement"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/gis/replay": {
         parameters: {
             query?: never;
@@ -17510,6 +17563,81 @@ export interface components {
             /** Format: date-time */
             completed_at: string | null;
             cursor: number;
+        };
+        /** @description Cấp quyền hồ sơ HTX (htx_profile) của Nút HTX (#318) */
+        HTXAgreementGrant: {
+            /** Format: uuid */
+            grant_id: string;
+            /** @enum {string} */
+            status: "proposed" | "active" | "revoked";
+            field_groups: ("profile" | "production" | "representative" | "plots")[];
+            /** @description Mã thỏa thuận (basis_ref) */
+            agreement_ref: string;
+            purpose_code: string;
+            /** Format: date-time */
+            valid_from: string;
+            /** Format: date-time */
+            valid_to: string;
+            /** Format: date-time */
+            approved_at: string | null;
+            /** Format: date-time */
+            revoked_at: string | null;
+            revoke_reason: string | null;
+        };
+        HTXClaimState: {
+            anchor: {
+                /** Format: uuid */
+                anchor_id: string;
+                anchor_key: string;
+                mst: string | null;
+                temporary: boolean;
+                /** @enum {string} */
+                status: "provisional" | "claimed";
+                /** @enum {string} */
+                created_by: "kn" | "mkg";
+                /** Format: uuid */
+                org_ref: string;
+                agreement_ref: string | null;
+                /** @enum {string} */
+                confirmation_status: "confirmed" | "unconfirmed";
+                /** @enum {string} */
+                confirmation_label: "Đã xác nhận" | "Chưa xác nhận";
+                /** Format: date-time */
+                claimed_at: string | null;
+            };
+            agreement: {
+                offered: boolean;
+                /** @description Bên nhận thỏa thuận (vd App Khuyến nông); null = bên lập neo không có thỏa thuận */
+                grantee_label: string | null;
+                purpose_code: string | null;
+                template: {
+                    /** @enum {string} */
+                    field_group: "profile" | "production" | "representative" | "plots";
+                    /** @enum {integer} */
+                    group: 1 | 2 | 3;
+                    default: boolean;
+                    label: string;
+                }[];
+            };
+            grants: components["schemas"]["HTXAgreementGrant"][];
+        };
+        /** @description Báo cáo nhận quyền (cùng dạng Admin API) kèm thỏa thuận khi HTX ký */
+        HTXSelfClaimReport: {
+            /** Format: uuid */
+            anchor_id: string;
+            replayed: boolean;
+            confirmation: {
+                before: string;
+                after: string;
+            };
+            /** Format: uuid */
+            event_id?: string;
+            agreement?: {
+                agreement_ref: string;
+                /** Format: uuid */
+                grant_id: string;
+                field_groups: ("profile" | "production" | "representative" | "plots")[];
+            };
         };
         HtxCollectionResponseFeedPage: {
             next_cursor: number;
@@ -37118,6 +37246,111 @@ export interface operations {
             409: components["responses"]["Problem"];
             422: components["responses"]["Problem"];
             503: components["responses"]["Problem"];
+        };
+    };
+    getHTXClaim: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Màn nhận quyền */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTXClaimState"];
+                };
+            };
+            403: components["responses"]["Problem"];
+            /** @description cooperative.htx_anchor_not_found */
+            404: components["responses"]["Problem"];
+        };
+    };
+    claimHTXSelf: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description Mã số thuế HTX (khoảng trắng/gạch được chuẩn hóa) */
+                    mst: string;
+                    agreement: {
+                        /** @description HTX ký thỏa thuận chia sẻ cho KN */
+                        accepted: boolean;
+                        /** @description Nhóm trường đồng ý chia sẻ (≥ 1 khi ký; rỗng khi không ký) */
+                        field_groups?: ("profile" | "production" | "representative" | "plots")[];
+                    };
+                };
+            };
+        };
+        responses: {
+            /** @description Báo cáo nhận quyền */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTXSelfClaimReport"];
+                };
+            };
+            /** @description idempotency_key_required */
+            400: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            /** @description cooperative.htx_anchor_not_found */
+            404: components["responses"]["Problem"];
+            /** @description cooperative.htx_anchor_already_claimed | cooperative.htx_anchor_claim_conflict */
+            409: components["responses"]["Problem"];
+            /** @description validation_failed | cooperative.htx_anchor_mst_mismatch | cooperative.htx_anchor_mst_required | cooperative.htx_anchor_agreement_not_offered */
+            422: components["responses"]["Problem"];
+            /** @description cooperative.htx_anchor_agreement_unavailable | party.dependency_unavailable */
+            503: components["responses"]["Problem"];
+        };
+    };
+    revokeHTXAgreement: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                grant_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    reason: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Đã thu hồi */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTXAgreementGrant"];
+                };
+            };
+            403: components["responses"]["Problem"];
+            /** @description party.share_grant_not_found */
+            404: components["responses"]["Problem"];
+            /** @description party.share_grant_state */
+            409: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
         };
     };
     replayGisLayers: {

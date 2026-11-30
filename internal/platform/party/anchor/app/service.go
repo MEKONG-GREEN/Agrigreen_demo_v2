@@ -89,8 +89,10 @@ type Service struct {
 	Data     partyport.HTXData              // số dòng dữ liệu hệ HTX của Nút (báo cáo nhận quyền)
 	DB       tenant.Beginner                // đã bọc vai r_party
 	Clock    clock.Clock
-	// Agreements (#318): sổ cấp quyền của lõi cho thỏa thuận chia sẻ HTX → KN khi HTX tự nhận quyền (SelfClaim).
+	// Agreements (#318): sổ cấp quyền của lõi cho thỏa thuận chia sẻ khi HTX tự nhận quyền (SelfClaim).
 	Agreements Agreements
+	// AgreementParties (#318): bên nhận thỏa thuận chia sẻ theo bên lập neo (created_by_kind) — gốc lắp ráp cấu hình.
+	AgreementParties map[string]AgreementParty
 	// failAfterWrite (chỉ kiểm thử): lỗi trả sau khi ghi xong mọi dòng của nhận quyền, trước commit.
 	failAfterWrite func() error
 }
@@ -545,7 +547,7 @@ type ClaimInput struct {
 	VerificationRef string // chứng cứ xác minh MST (số văn bản tra cứu, biên bản…)
 	DryRun          bool
 	IdemKey         string
-	agreement       []string // #318: nhóm trường HTX ký chia sẻ cho KN (chỉ SelfClaim đặt); nil = không ký
+	agreement       []string // #318: nhóm trường HTX ký chia sẻ (chỉ SelfClaim đặt); nil = không ký
 }
 
 // Party là một phía của chuyển chủ trong vết kiểm toán.
@@ -586,7 +588,7 @@ type ClaimReport struct {
 	} `json:"confirmation"`
 	DataCopied bool       `json:"data_copied"`
 	EventID    *uuid.UUID `json:"event_id,omitempty"`
-	// Agreement (#318): thỏa thuận chia sẻ cho KN HTX ký lúc nhận quyền; nil = không ký.
+	// Agreement (#318): thỏa thuận chia sẻ HTX ký lúc nhận quyền; nil = không ký.
 	Agreement *ClaimAgreement `json:"agreement,omitempty"`
 }
 
@@ -753,8 +755,9 @@ func (s *Service) claim(ctx context.Context, p authz.Principal, id uuid.UUID, in
 		}
 		now := s.Clock.Now()
 		agreementRef := a.AgreementRef
+		var party AgreementParty
 		if in.agreement != nil {
-			if rep.Agreement, err = newAgreement(a, in.agreement, now); err != nil {
+			if rep.Agreement, party, err = s.newAgreement(a, in.agreement, now); err != nil {
 				return err
 			}
 			agreementRef = &rep.Agreement.AgreementRef
@@ -786,9 +789,9 @@ func (s *Service) claim(ctx context.Context, p authz.Principal, id uuid.UUID, in
 			return err
 		}
 		if rep.Agreement != nil {
-			// ADR-0061 mục 2 bước 4: HTX ký → cấp quyền htx_profile cho KN, cùng giao dịch với dòng sổ claimed.
+			// ADR-0061 mục 2 bước 4: HTX ký → cấp quyền htx_profile cho bên nhận, cùng giao dịch với dòng sổ claimed.
 			if err := s.Agreements.GrantAgreementTx(ctx, tx, AgreementGrant{GrantID: rep.Agreement.GrantID, Grantor: p.TenantID,
-				Subject: target, Proposer: a.CreatedBy, Actor: p.ActorRef, AgreementRef: rep.Agreement.AgreementRef,
+				Grantee: party.Tenant, PurposeCode: party.PurposeCode, Subject: target, Proposer: a.CreatedBy, Actor: p.ActorRef, AgreementRef: rep.Agreement.AgreementRef,
 				FieldGroups: rep.Agreement.FieldGroups, At: now, IdemKey: "htx-agreement:" + id.String()}); err != nil {
 				return err
 			}

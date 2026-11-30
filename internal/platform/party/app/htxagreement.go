@@ -1,16 +1,16 @@
 package app
 
-// Cấp quyền theo thỏa thuận chia sẻ HTX → App KN (NDC-HTX-CLAIM-AGREEMENT #318; ADR-0061 mục 2 bước 4, 6; phụ lục A).
-// Sổ neo (anchor/app.SelfClaim) gọi khi HTX tự nhận quyền và ký thỏa thuận; HTX xem và thu hồi cấp quyền của chính
-// Nút mình (anchor/app.SelfState, SelfRevoke). Kiểm vai coop_manager + Nút ở anchor/app; ở đây chỉ ghi sổ.
+// Cấp quyền hồ sơ HTX theo thỏa thuận chia sẻ HTX ký lúc tự nhận quyền (NDC-HTX-CLAIM-AGREEMENT #318; ADR-0061 mục 2
+// bước 4, 6; phụ lục A). Sổ neo (anchor/app.SelfClaim) gọi trong giao dịch nhận quyền; HTX xem và thu hồi cấp quyền hồ sơ
+// HTX của chính Nút mình (anchor/app.SelfState, SelfRevoke). Kiểm vai coop_manager + Nút ở anchor/app; ở đây chỉ ghi sổ.
 //
-//   - Bên cấp = tenant của HTX (tenant lưu ký), bên nhận = tenant App KN (KNTenant — AG_KN_TENANT_ID của triển khai;
-//     chưa cấu hình → 503, giao dịch nhận quyền lùi cả).
-//   - Sổ share_grant_event: 'proposed' rồi 'approved' trong cùng giao dịch. proposed_by = tài khoản KN đã lập neo (bên yêu
+//   - Bên cấp = tenant của HTX (tenant lưu ký), bên nhận + mã mục đích theo cấu hình bên lập neo của gốc lắp ráp
+//     (App KN: AG_KN_TENANT_ID, khuyen-nong).
+//   - Sổ share_grant_event: 'proposed' rồi 'approved' trong cùng giao dịch. proposed_by = tài khoản đã lập neo (bên yêu
 //     cầu chia sẻ), người duyệt = người dùng HTX ký thỏa thuận — giữ R-56 (CHECK approved_by <> proposed_by). Không qua
 //     cap/workflow: chủ dữ liệu tự ký, không phải quản trị duyệt hộ.
-//   - Điều khoản: htx_profile, field_subject_ref = Nút HTX, field_groups HTX chọn, purpose_code khuyen-nong,
-//     basis_ref = agreement_ref; hiệu lực 5 năm (trần maxShareValidity), vẫn chịu rà soát định kỳ.
+//   - Điều khoản: htx_profile, field_subject_ref = Nút HTX, field_groups HTX chọn, basis_ref = agreement_ref; hiệu lực
+//     5 năm (trần maxShareValidity), vẫn chịu rà soát định kỳ.
 //   - Bảng chiếu bên nhận + sự kiện pf.party.share_grant.approved như Approve; thu hồi dùng chung revokeTx với Revoke.
 
 import (
@@ -33,19 +33,16 @@ import (
 var _ anchorapp.Agreements = (*Sharing)(nil)
 
 // htxAgreementPurpose là mục đích (văn bản) của cấp quyền theo thỏa thuận.
-const htxAgreementPurpose = "Thỏa thuận chia sẻ hồ sơ HTX cho App Khuyến nông (ADR-0061 phụ lục A)"
+const htxAgreementPurpose = "Thỏa thuận chia sẻ hồ sơ HTX HTX ký lúc nhận quyền (ADR-0061 phụ lục A)"
 
-// GrantAgreementTx tạo cấp quyền htx_profile đang hiệu lực cho KN trong tx (đã ở tenant bên cấp in.Grantor).
+// GrantAgreementTx tạo cấp quyền htx_profile đang hiệu lực cho in.Grantee trong tx (đã ở tenant bên cấp in.Grantor).
 func (s *Sharing) GrantAgreementTx(ctx context.Context, tx pgx.Tx, in anchorapp.AgreementGrant) error {
-	switch {
-	case s.KNTenant == uuid.Nil:
-		return ErrDependency.WithDetail("chưa cấu hình tenant App Khuyến nông (AG_KN_TENANT_ID)")
-	case s.KNTenant == in.Grantor:
-		return ErrDependency.WithDetail("tenant App Khuyến nông trùng tenant HTX — kiểm AG_KN_TENANT_ID")
+	if in.Grantee == in.Grantor {
+		return ErrDependency.WithDetail("tenant bên nhận thỏa thuận trùng tenant HTX — kiểm cấu hình triển khai")
 	}
 	groups, ok := normFieldGroups(in.FieldGroups)
 	if !ok {
-		return problem.Validation.WithField("agreement.field_groups", "≥ 1 nhóm trong: profile, production, representative, plots")
+		return problem.Validation.WithField("agreement.field_groups", "≥ 1 nhóm trong: "+strings.Join(port.FieldGroups, ", "))
 	}
 	n, err := store.OrgByRef(ctx, tx, in.Subject, false)
 	if err != nil {
@@ -54,12 +51,12 @@ func (s *Sharing) GrantAgreementTx(ctx context.Context, tx pgx.Tx, in anchorapp.
 	if n == nil || !n.Active || n.Kind != port.OrgCooperative {
 		return problem.Validation.WithDetail("Nút nhận quyền không phải HTX đang hoạt động")
 	}
-	purpose, basis, subject := anchorapp.PurposeKN, in.AgreementRef, in.Subject
+	purpose, basis, subject := in.PurposeCode, in.AgreementRef, in.Subject
 	terms := store.Terms{Class: store.ClassPartner, PurposeCode: &purpose, BasisRef: &basis, FieldSubjectRef: &subject, FieldGroups: groups}
 	kinds := []string{port.KindHTXProfile}
 	from, to := in.At.UTC(), in.At.UTC().AddDate(5, 0, 0)
 	ev := func(action, idem string) store.GrantEvent {
-		return store.GrantEvent{ID: ids.New(), TenantID: in.Grantor, GrantID: in.GrantID, Action: action, Grantee: s.KNTenant, Kinds: kinds,
+		return store.GrantEvent{ID: ids.New(), TenantID: in.Grantor, GrantID: in.GrantID, Action: action, Grantee: in.Grantee, Kinds: kinds,
 			Purpose: htxAgreementPurpose, ValidFrom: from, ValidTo: to, ProposedBy: in.Proposer, EventTime: in.At, ActorRef: in.Actor, IdemKey: idem}
 	}
 	proposed, approved := ev("proposed", "share:propose:"+in.IdemKey), ev("approved", "share:approve:"+in.GrantID.String())
@@ -73,14 +70,14 @@ func (s *Sharing) GrantAgreementTx(ctx context.Context, tx pgx.Tx, in anchorapp.
 		return err
 	}
 	at := in.At.UTC()
-	g := store.Grant{TenantID: in.Grantor, GrantID: in.GrantID, Grantee: s.KNTenant, Kinds: kinds, Purpose: htxAgreementPurpose, ValidFrom: from,
+	g := store.Grant{TenantID: in.Grantor, GrantID: in.GrantID, Grantee: in.Grantee, Kinds: kinds, Purpose: htxAgreementPurpose, ValidFrom: from,
 		ValidTo: to, Status: "active", ProposedBy: in.Proposer, ProposedAt: at, ApprovedBy: &in.Actor, ApprovedAt: &at, LastEventID: approved.ID,
 		LastSeq: approved.Seq, UpdatedAt: at, Terms: &terms}
 	if err := store.PutGrant(ctx, tx, g); err != nil {
 		return err
 	}
-	if err := tenant.Within(ctx, tx, tenant.MintGrant(in.Grantor, s.KNTenant), func() error {
-		return store.PutInbound(ctx, tx, store.Inbound{TenantID: s.KNTenant, GrantID: in.GrantID, Grantor: in.Grantor, Kinds: kinds,
+	if err := tenant.Within(ctx, tx, tenant.MintGrant(in.Grantor, in.Grantee), func() error {
+		return store.PutInbound(ctx, tx, store.Inbound{TenantID: in.Grantee, GrantID: in.GrantID, Grantor: in.Grantor, Kinds: kinds,
 			ValidFrom: from, ValidTo: to, Status: "active"})
 	}); err != nil {
 		return err
@@ -88,25 +85,25 @@ func (s *Sharing) GrantAgreementTx(ctx context.Context, tx pgx.Tx, in anchorapp.
 	return enqueueGrantEvent(ctx, tx, approved, &terms)
 }
 
-// agreementView chiếu một cấp quyền theo thỏa thuận cho màn HTX.
+// agreementView chiếu một cấp quyền hồ sơ HTX cho màn HTX.
 func agreementView(g store.Grant) anchorapp.AgreementGrantView {
-	return anchorapp.AgreementGrantView{GrantID: g.GrantID, Status: g.Status, FieldGroups: g.Terms.FieldGroups, AgreementRef: deref(g.Terms.BasisRef),
-		ValidFrom: g.ValidFrom, ValidTo: g.ValidTo, ApprovedAt: g.ApprovedAt, RevokedAt: g.RevokedAt, RevokeReason: g.RevokeReason}
+	return anchorapp.AgreementGrantView{GrantID: g.GrantID, Status: g.Status, PurposeCode: deref(g.Terms.PurposeCode), FieldGroups: g.Terms.FieldGroups,
+		AgreementRef: deref(g.Terms.BasisRef), ValidFrom: g.ValidFrom, ValidTo: g.ValidTo, ApprovedAt: g.ApprovedAt, RevokedAt: g.RevokedAt,
+		RevokeReason: g.RevokeReason}
 }
 
-// isAgreement: cấp quyền theo thỏa thuận HTX → KN của Nút org.
-func isAgreement(g *store.Grant, org uuid.UUID) bool {
-	return g != nil && g.Terms != nil && g.Terms.FieldSubjectRef != nil && *g.Terms.FieldSubjectRef == org &&
-		deref(g.Terms.PurposeCode) == anchorapp.PurposeKN && slices.Contains(g.Kinds, port.KindHTXProfile)
+// ofSubject: cấp quyền hồ sơ HTX (htx_profile) có chủ thể là Nút org.
+func ofSubject(g *store.Grant, org uuid.UUID) bool {
+	return g != nil && g.Terms != nil && g.Terms.FieldSubjectRef != nil && *g.Terms.FieldSubjectRef == org && slices.Contains(g.Kinds, port.KindHTXProfile)
 }
 
-// AgreementGrants liệt kê cấp quyền theo thỏa thuận của Nút org ở tenant tid.
+// AgreementGrants liệt kê cấp quyền hồ sơ HTX của Nút org ở tenant tid.
 func (s *Sharing) AgreementGrants(ctx context.Context, tid, org uuid.UUID) ([]anchorapp.AgreementGrantView, error) {
 	out := []anchorapp.AgreementGrantView{}
 	err := tenant.WithTenantTx(ctx, s.DB, tid, func(tx pgx.Tx) error {
-		gs, err := store.GrantsBySubject(ctx, tx, org, anchorapp.PurposeKN)
+		gs, err := store.GrantsBySubject(ctx, tx, org)
 		for _, g := range gs {
-			if isAgreement(&g, org) {
+			if ofSubject(&g, org) {
 				out = append(out, agreementView(g))
 			}
 		}
@@ -115,8 +112,8 @@ func (s *Sharing) AgreementGrants(ctx context.Context, tid, org uuid.UUID) ([]an
 	return out, err
 }
 
-// RevokeAgreement thu hồi cấp quyền grant của Nút org (cấp quyền của Nút khác → không thấy). Gọi lại của chính người thu
-// hồi → trả bản đã thu hồi.
+// RevokeAgreement thu hồi cấp quyền hồ sơ HTX grant của Nút org (cấp quyền của Nút khác → không thấy). Gọi lại của chính
+// người thu hồi → trả bản đã thu hồi.
 func (s *Sharing) RevokeAgreement(ctx context.Context, tid, org, actor, grant uuid.UUID, reason string) (anchorapp.AgreementGrantView, error) {
 	reason = strings.TrimSpace(reason)
 	if n := len([]rune(reason)); n < 10 || n > 500 {
@@ -128,7 +125,7 @@ func (s *Sharing) RevokeAgreement(ctx context.Context, tid, org, actor, grant uu
 		if err != nil {
 			return err
 		}
-		if !isAgreement(g, org) {
+		if !ofSubject(g, org) {
 			return ErrShareGrantNotFound
 		}
 		if g.Status == "revoked" {

@@ -343,6 +343,9 @@ services:
       AG_INTERNAL_CLIENT_NAMES: optimizer
       # Điểm kiểm soát xuất (ADR-0024): observe (ĐTK 1) | enforce (Phase K) — đặt AG_EGRESS_MODE trong .env.
       AG_EGRESS_MODE: ${AG_EGRESS_MODE:-observe}
+      # #318 (ADR-0061 mục 2 bước 4): tenant App Khuyến nông — bên nhận cấp quyền khi HTX ký thỏa thuận chia sẻ lúc tự nhận
+      # quyền (POST /v1/htx-claim). Rỗng → ký thỏa thuận trả 503, nhận quyền không ký vẫn chạy.
+      AG_KN_TENANT_ID: ${AG_KN_TENANT_ID:-}
       # Admin API cấp khóa API cần pepper (ADR-0022 mục 4); rỗng khi chưa chạy hồ sơ phasek.
       AG_APIKEY_PEPPER_V1: ${AG_APIKEY_PEPPER_V1:-}
       AG_APIKEY_PEPPER_CURRENT: "1"

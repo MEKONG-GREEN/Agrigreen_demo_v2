@@ -7,8 +7,10 @@ package app
 //   - SelfState: neo của Nút người gọi, mẫu thỏa thuận (nhóm 1–2 chọn sẵn, mục nhóm 3 tích riêng) và cấp quyền của Nút.
 //   - SelfClaim: nhận quyền theo MST (quy tắc ADR-0052 của claim: một lần mỗi neo, lũy đẳng, 409 cho bên thua). Tài
 //     khoản coop_manager đã kích hoạt trên Nút của neo + MST HTX nhập khớp MST neo là chứng cứ xác minh. Ký thỏa thuận →
-//     CÙNG giao dịch ghi agreement_ref vào dòng sổ claimed + bảng chiếu neo và tạo share_grant htx_profile cho KN
-//     (Agreements, pf/party app). Chỉ neo do KN lập mới có thỏa thuận (KN lập neo = bên yêu cầu chia sẻ, R-56).
+//     CÙNG giao dịch ghi agreement_ref vào dòng sổ claimed + bảng chiếu neo và tạo share_grant htx_profile cho bên nhận
+//     (Agreements, pf/party app). Bên nhận cấu hình theo bên lập neo (AgreementParties — gốc lắp ráp đặt App KN cho neo
+//     do KN lập); bên lập neo là bên yêu cầu chia sẻ (đề xuất), HTX ký là người duyệt (R-56). Bên lập không có cấu hình
+//     (vd MKG) → không có thỏa thuận.
 //   - SelfRevoke: HTX thu hồi cấp quyền của chính Nút mình → lần đọc kế tiếp của KN chỉ còn nhóm 0.
 
 import (
@@ -30,12 +32,22 @@ import (
 	"github.com/MEKONG-GREEN/Agrigreen_demo_v2/internal/shared/problem"
 )
 
-// ErrAgreementNotOffered: thỏa thuận chia sẻ cho KN chỉ có với neo do KN lập.
-var ErrAgreementNotOffered = problem.New(http.StatusUnprocessableEntity, "cooperative.htx_anchor_agreement_not_offered",
-	"Neo không do App Khuyến nông lập — không có thỏa thuận chia sẻ cho KN")
+// Mã lỗi của thỏa thuận chia sẻ khi HTX tự nhận quyền (docs/errors/pf-cooperative.md).
+var (
+	ErrAgreementNotOffered = problem.New(http.StatusUnprocessableEntity, "cooperative.htx_anchor_agreement_not_offered",
+		"Bên lập neo không có thỏa thuận chia sẻ — nhận quyền không ký")
+	ErrAgreementUnavailable = problem.New(http.StatusServiceUnavailable, "cooperative.htx_anchor_agreement_unavailable",
+		"Chưa cấu hình tenant bên nhận thỏa thuận chia sẻ — thử lại sau hoặc nhận quyền không ký")
+)
 
-// PurposeKN là mã mục đích của cấp quyền theo thỏa thuận chia sẻ HTX → KN.
-const PurposeKN = "khuyen-nong"
+// AgreementParty là bên nhận thỏa thuận chia sẻ khi HTX nhận quyền neo do bên đó lập — cấu hình của gốc lắp ráp theo bên
+// lập (created_by_kind), lõi không rẽ nhánh theo mã ứng dụng.
+type AgreementParty struct {
+	Tenant      uuid.UUID // tenant bên nhận; uuid.Nil = chưa cấu hình → ký trả ErrAgreementUnavailable
+	PurposeCode string    // mã mục đích của cấp quyền (vd khuyen-nong)
+	RefPrefix   string    // tiền tố mã thỏa thuận: <RefPrefix>/<MST>/<yyyymmdd>
+	Label       string    // tên bên nhận trên màn HTX
+}
 
 // AgreementItem là một mục của mẫu thỏa thuận chia sẻ (phụ lục A, người dùng duyệt 29/11).
 type AgreementItem struct {
@@ -45,7 +57,7 @@ type AgreementItem struct {
 	Label      string `json:"label"`
 }
 
-// AgreementTemplate là mẫu thỏa thuận chia sẻ HTX → KN: nhóm 0 (định danh) luôn có nên không nằm trong mẫu.
+// AgreementTemplate là mẫu thỏa thuận chia sẻ hồ sơ HTX: nhóm 0 (định danh) luôn có nên không nằm trong mẫu.
 var AgreementTemplate = []AgreementItem{
 	{partyport.FieldGroupProfile, 1, true, "Hồ sơ HTX: địa chỉ trụ sở, ngày thành lập, diện tích đăng ký, vị trí trụ sở, số nông hộ xã viên"},
 	{partyport.FieldGroupProduction, 2, true, "Số liệu sản xuất tổng hợp theo HTX: số thửa và tổng diện tích, vụ đang mở, sản lượng, tiến độ quy trình"},
@@ -57,8 +69,10 @@ var AgreementTemplate = []AgreementItem{
 type AgreementGrant struct {
 	GrantID      uuid.UUID
 	Grantor      uuid.UUID // tenant HTX (bên cấp)
+	Grantee      uuid.UUID // tenant bên nhận (AgreementParty.Tenant)
+	PurposeCode  string
 	Subject      uuid.UUID // Nút HTX
-	Proposer     uuid.UUID // tài khoản KN đã lập neo (bên yêu cầu chia sẻ)
+	Proposer     uuid.UUID // tài khoản đã lập neo (bên yêu cầu chia sẻ)
 	Actor        uuid.UUID // người dùng HTX ký (người duyệt)
 	AgreementRef string
 	FieldGroups  []string
@@ -66,10 +80,11 @@ type AgreementGrant struct {
 	IdemKey      string
 }
 
-// AgreementGrantView là một cấp quyền theo thỏa thuận của Nút HTX.
+// AgreementGrantView là một cấp quyền hồ sơ HTX (htx_profile) của Nút HTX.
 type AgreementGrantView struct {
 	GrantID      uuid.UUID
-	Status       string // active | revoked
+	Status       string // proposed | active | revoked
+	PurposeCode  string
 	FieldGroups  []string
 	AgreementRef string
 	ValidFrom    time.Time
@@ -79,11 +94,11 @@ type AgreementGrantView struct {
 	RevokeReason *string
 }
 
-// Agreements là sổ cấp quyền của lõi (pf/party app.Sharing) cho thỏa thuận chia sẻ HTX → KN.
+// Agreements là sổ cấp quyền của lõi (pf/party app.Sharing) cho thỏa thuận chia sẻ hồ sơ HTX.
 type Agreements interface {
 	// GrantAgreementTx tạo cấp quyền htx_profile đang hiệu lực trong tx (đã ở tenant bên cấp).
 	GrantAgreementTx(ctx context.Context, tx pgx.Tx, in AgreementGrant) error
-	// AgreementGrants liệt kê cấp quyền theo thỏa thuận của Nút org ở tenant tid.
+	// AgreementGrants liệt kê cấp quyền hồ sơ HTX của Nút org ở tenant tid.
 	AgreementGrants(ctx context.Context, tid, org uuid.UUID) ([]AgreementGrantView, error)
 	// RevokeAgreement thu hồi cấp quyền grant của Nút org (người thu hồi actor, lý do reason).
 	RevokeAgreement(ctx context.Context, tid, org, actor, grant uuid.UUID, reason string) (AgreementGrantView, error)
@@ -99,7 +114,8 @@ type ClaimAgreement struct {
 // SelfState là màn nhận quyền của người dùng HTX.
 type SelfState struct {
 	Anchor  Anchor
-	Offered bool // còn hỏi ký thỏa thuận: neo do KN lập, chưa nhận quyền
+	Party   *AgreementParty // bên nhận thỏa thuận theo bên lập neo; nil = không có thỏa thuận
+	Offered bool            // còn hỏi ký thỏa thuận: có bên nhận, neo chưa nhận quyền
 	Grants  []AgreementGrantView
 }
 
@@ -115,7 +131,7 @@ func selfPrincipal(ctx context.Context) (authz.Principal, error) {
 	return p, nil
 }
 
-// SelfState trả neo của Nút người gọi (không có → ErrNotFound) và cấp quyền theo thỏa thuận của Nút.
+// SelfState trả neo của Nút người gọi (không có → ErrNotFound), bên nhận thỏa thuận và cấp quyền hồ sơ HTX của Nút.
 func (s *Service) SelfState(ctx context.Context) (SelfState, error) {
 	p, err := selfPrincipal(ctx)
 	if err != nil {
@@ -134,7 +150,10 @@ func (s *Service) SelfState(ctx context.Context) (SelfState, error) {
 	}); err != nil {
 		return SelfState{}, err
 	}
-	out.Offered = out.Anchor.CreatedByKind == domain.CreatedByExtension && out.Anchor.Status != domain.StatusClaimed
+	if party, ok := s.AgreementParties[out.Anchor.CreatedByKind]; ok {
+		out.Party = &party
+	}
+	out.Offered = out.Party != nil && out.Anchor.Status != domain.StatusClaimed
 	if out.Grants, err = s.Agreements.AgreementGrants(ctx, p.TenantID, p.OrgRef); err != nil {
 		return SelfState{}, err
 	}
@@ -144,12 +163,12 @@ func (s *Service) SelfState(ctx context.Context) (SelfState, error) {
 // SelfClaimInput là đầu vào HTX tự nhận quyền.
 type SelfClaimInput struct {
 	MST         string
-	Accepted    bool     // ký thỏa thuận chia sẻ cho KN
+	Accepted    bool     // ký thỏa thuận chia sẻ cho bên nhận
 	FieldGroups []string // nhóm trường đồng ý (≥ 1 khi ký)
 	IdemKey     string
 }
 
-// SelfClaim nhận quyền neo của Nút người gọi; ký → tạo cấp quyền cho KN cùng giao dịch.
+// SelfClaim nhận quyền neo của Nút người gọi; ký → tạo cấp quyền cho bên nhận cùng giao dịch.
 func (s *Service) SelfClaim(ctx context.Context, in SelfClaimInput) (ClaimReport, error) {
 	p, err := selfPrincipal(ctx)
 	if err != nil {
@@ -200,20 +219,21 @@ func agreementGroups(in []string) ([]string, bool) {
 	return out, len(out) > 0
 }
 
-// agreementRef là mã thỏa thuận lõi sinh khi HTX ký: TTCS-KN/<MST>/<ngày ký theo giờ Việt Nam>.
-func agreementRef(mst string, at time.Time) string {
-	return "TTCS-KN/" + mst + "/" + at.In(clock.Zone()).Format("20060102")
-}
-
-// newAgreement lập phần thỏa thuận của báo cáo nhận quyền neo a (mã thỏa thuận, mã cấp quyền sẽ tạo).
-func newAgreement(a *store.Anchor, groups []string, at time.Time) (*ClaimAgreement, error) {
-	if a.CreatedByKind != domain.CreatedByExtension {
-		return nil, ErrAgreementNotOffered
+// newAgreement lập phần thỏa thuận của báo cáo nhận quyền neo a: bên nhận theo bên lập neo, mã thỏa thuận
+// <RefPrefix>/<MST>/<ngày ký theo giờ Việt Nam>, mã cấp quyền sẽ tạo.
+func (s *Service) newAgreement(a *store.Anchor, groups []string, at time.Time) (*ClaimAgreement, AgreementParty, error) {
+	party, ok := s.AgreementParties[a.CreatedByKind]
+	switch {
+	case !ok:
+		return nil, party, ErrAgreementNotOffered
+	case party.Tenant == uuid.Nil:
+		return nil, party, ErrAgreementUnavailable
 	}
-	return &ClaimAgreement{AgreementRef: agreementRef(*a.MST, at), GrantID: ids.New(), FieldGroups: groups}, nil
+	ref := party.RefPrefix + "/" + *a.MST + "/" + at.In(clock.Zone()).Format("20060102")
+	return &ClaimAgreement{AgreementRef: ref, GrantID: ids.New(), FieldGroups: groups}, party, nil
 }
 
-// SelfRevoke thu hồi cấp quyền theo thỏa thuận grant của Nút người gọi (lý do 10–500 ký tự).
+// SelfRevoke thu hồi cấp quyền hồ sơ HTX grant của Nút người gọi (lý do 10–500 ký tự).
 func (s *Service) SelfRevoke(ctx context.Context, grant uuid.UUID, reason string) (AgreementGrantView, error) {
 	p, err := selfPrincipal(ctx)
 	if err != nil {

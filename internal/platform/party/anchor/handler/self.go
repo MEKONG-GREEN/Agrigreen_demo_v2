@@ -30,7 +30,7 @@ func (h Handler) registerSelf(rg *gin.RouterGroup) {
 
 func agreementGrantDTO(g app.AgreementGrantView) gin.H {
 	return gin.H{"grant_id": g.GrantID.String(), "status": g.Status, "field_groups": g.FieldGroups, "agreement_ref": g.AgreementRef,
-		"purpose_code": app.PurposeKN, "valid_from": g.ValidFrom.UTC().Format(time.RFC3339Nano), "valid_to": g.ValidTo.UTC().Format(time.RFC3339Nano),
+		"purpose_code": g.PurposeCode, "valid_from": g.ValidFrom.UTC().Format(time.RFC3339Nano), "valid_to": g.ValidTo.UTC().Format(time.RFC3339Nano),
 		"approved_at": ts(g.ApprovedAt), "revoked_at": ts(g.RevokedAt), "revoke_reason": g.RevokeReason}
 }
 
@@ -45,11 +45,15 @@ func (h Handler) selfState(c *gin.Context) {
 	for _, g := range st.Grants {
 		grants = append(grants, agreementGrantDTO(g))
 	}
+	agreement := gin.H{"offered": st.Offered, "grantee_label": nil, "purpose_code": nil, "template": app.AgreementTemplate}
+	if st.Party != nil {
+		agreement["grantee_label"], agreement["purpose_code"] = st.Party.Label, st.Party.PurposeCode
+	}
 	c.JSON(http.StatusOK, gin.H{
 		"anchor": gin.H{"anchor_id": a.AnchorID.String(), "anchor_key": a.AnchorKey, "mst": a.MST, "temporary": a.MST == nil,
 			"status": a.Status, "created_by": a.CreatedByKind, "org_ref": a.OrgRef.String(), "agreement_ref": a.AgreementRef,
 			"confirmation_status": a.Confirmation, "confirmation_label": domain.ConfirmationLabel(a.Confirmation), "claimed_at": ts(a.ClaimedAt)},
-		"agreement": gin.H{"offered": st.Offered, "purpose_code": app.PurposeKN, "template": app.AgreementTemplate},
+		"agreement": agreement,
 		"grants":    grants,
 	})
 }

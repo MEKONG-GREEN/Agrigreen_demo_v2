@@ -11,7 +11,6 @@ import (
 	"log/slog"
 
 	"github.com/gin-gonic/gin"
-	"github.com/google/uuid"
 
 	anchorapp "github.com/MEKONG-GREEN/Agrigreen_demo_v2/internal/platform/party/anchor/app"
 	anchorhttp "github.com/MEKONG-GREEN/Agrigreen_demo_v2/internal/platform/party/anchor/handler"
@@ -170,9 +169,18 @@ func (m *Module) UseCoopProfiles(p port.CoopProfiles) {
 // /v1/shared/htx-profiles — lõi chỉ gác bằng cấp quyền htx_profile. Thiếu → 503 party.dependency_unavailable.
 func (m *Module) UseSharedHTX(d port.SharedHTXData) { m.share.HTX = d }
 
-// UseKNTenant (#318) đặt tenant App Khuyến nông — bên nhận cấp quyền theo thỏa thuận chia sẻ HTX ký lúc tự nhận quyền
-// (AG_KN_TENANT_ID). Chưa đặt → ký thỏa thuận trả 503 party.dependency_unavailable.
-func (m *Module) UseKNTenant(id uuid.UUID) { m.share.KNTenant = id }
+// ClaimAgreement là bên nhận thỏa thuận chia sẻ hồ sơ HTX theo bên lập neo (#318).
+type ClaimAgreement = anchorapp.AgreementParty
+
+// UseClaimAgreement (#318) đặt bên nhận thỏa thuận chia sẻ khi HTX tự nhận quyền neo do createdBy (created_by_kind) lập:
+// màn nhận quyền hỏi ký, ký → cấp quyền htx_profile cho p.Tenant. Bên lập không đặt → không hỏi ký; p.Tenant rỗng → ký trả
+// 503 cooperative.htx_anchor_agreement_unavailable.
+func (m *Module) UseClaimAgreement(createdBy string, p ClaimAgreement) {
+	if m.anchor.AgreementParties == nil {
+		m.anchor.AgreementParties = map[string]anchorapp.AgreementParty{}
+	}
+	m.anchor.AgreementParties[createdBy] = p
+}
 
 // ScopeResolver cho module khác tính phạm vi theo cây phân cấp (qua port, ADR-0009).
 func (m *Module) ScopeResolver() port.ScopeResolver { return m.reg }

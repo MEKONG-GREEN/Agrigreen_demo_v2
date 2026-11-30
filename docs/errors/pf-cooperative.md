@@ -17,5 +17,7 @@
 | 503 | `cooperative.htx_anchor_audit_unavailable` | Bề mặt `/v1/connector/htx-anchors` (tài khoản dịch vụ App KN/App HTX, #316): không ghi được vết kiểm toán lời gọi vào `pf_party.htx_anchor_connector_call` — không trả dữ liệu |
 | 503 | `cooperative.htx_anchor_htx_unavailable` | Sổ neo ở lõi (`pf/party`, #316): gốc lắp ráp chưa nối cổng hồ sơ HTX (`CoopProfiles`) hoặc số dòng dữ liệu HTX (`HTXData`) |
 | 404 | `cooperative.htx_anchor_feed_unknown` | Job dựng feed hỏi nguồn neo đã nhận quyền với tập khác `htx_anchor_claims`, tenant rỗng hoặc mã tỉnh sai dạng (`AG_INTEGRATION_ANCHOR_PUBLISHERS`) |
+| 422 | `cooperative.htx_anchor_agreement_not_offered` | Người dùng HTX ký thỏa thuận chia sẻ (`POST /v1/htx-claim`, #318) với neo mà bên lập không có thỏa thuận (vd MKG lập) — không nhận quyền |
+| 503 | `cooperative.htx_anchor_agreement_unavailable` | Người dùng HTX ký thỏa thuận chia sẻ khi chưa cấu hình tenant bên nhận (App KN: `AG_KN_TENANT_ID`, #318) — không nhận quyền; nhận quyền không ký vẫn chạy |
 
 | 503 | `cooperative.registrar_unavailable` | Tạo Neo với HTX mới nhưng assembly chưa nối CooperativeRegistrar |
