@@ -35,6 +35,10 @@ const (
 	EventAreaFeedStale = "pf.mechanization.area_feed.stale"
 )
 
+// KindAreaFeedStale là loại thông báo (cột kind của pf_notify.notification) khi dữ liệu diện tích vụ App HTX quá ngưỡng
+// độ tươi → Admin CGH (CGH FN-07 AC-02/AC-03). Hệ CGH đăng ký qua pf/notify (NDC-MKG-NOTIFY-REG).
+const KindAreaFeedStale = "area_feed_stale"
+
 // JobAreaFeedCheck là tên job kiểm độ tươi dữ liệu App HTX trong cmd/worker (-jobs).
 const JobAreaFeedCheck = "mechanization_area_feed_check"
 

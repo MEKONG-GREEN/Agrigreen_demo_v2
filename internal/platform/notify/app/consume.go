@@ -12,9 +12,6 @@ import (
 
 	accport "github.com/MEKONG-GREEN/Agrigreen_demo_v2/internal/platform/accounts/port"
 	contentport "github.com/MEKONG-GREEN/Agrigreen_demo_v2/internal/platform/content/port"
-	coopport "github.com/MEKONG-GREEN/Agrigreen_demo_v2/internal/platform/cooperative/port"
-	ccport "github.com/MEKONG-GREEN/Agrigreen_demo_v2/internal/platform/cropcycle/port"
-	mechport "github.com/MEKONG-GREEN/Agrigreen_demo_v2/internal/platform/mechanization/port"
 	meteringport "github.com/MEKONG-GREEN/Agrigreen_demo_v2/internal/platform/metering/port"
 	mrvport "github.com/MEKONG-GREEN/Agrigreen_demo_v2/internal/platform/mrv/port"
 	"github.com/MEKONG-GREEN/Agrigreen_demo_v2/internal/platform/notify/domain"
@@ -37,9 +34,8 @@ var (
 var HandledEvents = []string{
 	contentport.EventAlertPublished,
 	contentport.EventDocumentPublished, syncport.EventConflictOpened, syncport.EventDeviceRevoked,
-	partyport.EventOrgDeactivated, coopport.EventHouseholdRegistered, coopport.EventHouseholdMembershipChanged, coopport.EventFarmLogRecorded, coopport.EventFarmLogReviewed, coopport.EventSeasonOpened,
-	ccport.EventCollectionScheduleReceived, ccport.EventCollectionStatementReceived,
-	syncport.EventIntegrationDeadLettered, mechport.EventAreaFeedStale, mrvport.EventAlertRaised,
+	partyport.EventOrgDeactivated,
+	syncport.EventIntegrationDeadLettered, mrvport.EventAlertRaised,
 	meteringport.EventEgressAnomaly,
 }
 
@@ -73,21 +69,6 @@ func (s *Service) HandleEvent(ctx context.Context, tx pgx.Tx, env outbox.Envelop
 			return err
 		}
 		return s.deliver(ctx, tx, env, []domain.Notification{n})
-	case coopport.EventHouseholdRegistered:
-		var p coopport.HouseholdRegisteredV1
-		if err := decode(env, &p); err != nil {
-			return err
-		}
-		if p.Source != coopport.HouseholdSourceHTXApp {
-			return nil // chỉ báo nông hộ đến từ App HTX (KN US-HTX-05); nhập tệp không làm tràn hộp thư
-		}
-		return s.onCommuneHousehold(ctx, tx, env, p.CommuneCode, domain.HouseholdRegisteredTemplate(p, env.OccurredAt))
-	case coopport.EventHouseholdMembershipChanged:
-		var p coopport.HouseholdMembershipChangedV1
-		if err := decode(env, &p); err != nil {
-			return err
-		}
-		return s.onCommuneHousehold(ctx, tx, env, p.CommuneCode, domain.MembershipChangedTemplate(p, env.OccurredAt))
 	case contentport.EventAlertPublished:
 		var p contentport.AlertPublishedV1
 		if err := decode(env, &p); err != nil {
@@ -107,53 +88,6 @@ func (s *Service) HandleEvent(ctx context.Context, tx pgx.Tx, env outbox.Envelop
 			ns = append(ns, tpl.For(r))
 		}
 		return s.deliver(ctx, tx, env, ns)
-	case coopport.EventFarmLogRecorded:
-		var p coopport.FarmLogRecordedV1
-		if err := decode(env, &p); err != nil {
-			return err
-		}
-		// Chỉ nhật ký do nông dân tự ghi và đang là bản hiện hành: quản lý HTX ghi hộ /
-		// ghi hàng loạt đã biết nhật ký của mình, không làm tràn hộp thư.
-		if p.OnBehalf || !p.BecameCurrent || p.CooperativeRef == uuid.Nil {
-			return nil
-		}
-		return s.deliver(ctx, tx, env, []domain.Notification{domain.FarmLogPendingTemplate(p, env.OccurredAt).ForAudience(coopManagers(p.CooperativeRef))})
-	case coopport.EventFarmLogReviewed:
-		var p coopport.FarmLogReviewedV1
-		if err := decode(env, &p); err != nil {
-			return err
-		}
-		if p.AuthorRef == uuid.Nil || p.AuthorRef == p.ReviewerRef {
-			return nil
-		}
-		return s.deliver(ctx, tx, env, []domain.Notification{domain.FarmLogReviewedTemplate(p, env.OccurredAt).For(p.AuthorRef)})
-	case coopport.EventSeasonOpened:
-		var p coopport.SeasonOpenedV1
-		if err := decode(env, &p); err != nil {
-			return err
-		}
-		if p.OnBehalf || p.CooperativeRef == uuid.Nil {
-			return nil // quản lý HTX mở vụ hộ: không tự báo cho mình
-		}
-		return s.deliver(ctx, tx, env, []domain.Notification{domain.SeasonOpenedTemplate(p, env.OccurredAt).ForAudience(coopManagers(p.CooperativeRef))})
-	case ccport.EventCollectionScheduleReceived:
-		var p ccport.CollectionScheduleReceivedV1
-		if err := decode(env, &p); err != nil {
-			return err
-		}
-		if p.CooperativeRef == uuid.Nil {
-			return nil
-		}
-		return s.deliver(ctx, tx, env, []domain.Notification{domain.CollectionScheduleTemplate(p, env.OccurredAt).ForAudience(coopManagers(p.CooperativeRef))})
-	case ccport.EventCollectionStatementReceived:
-		var p ccport.CollectionStatementReceivedV1
-		if err := decode(env, &p); err != nil {
-			return err
-		}
-		if p.CooperativeRef == uuid.Nil {
-			return nil
-		}
-		return s.deliver(ctx, tx, env, []domain.Notification{domain.CollectionStatementTemplate(p, env.OccurredAt).ForAudience(coopManagers(p.CooperativeRef))})
 	case contentport.EventDocumentPublished:
 		var p contentport.DocumentPublishedV1
 		if err := decode(env, &p); err != nil {
@@ -184,13 +118,6 @@ func (s *Service) HandleEvent(ctx context.Context, tx pgx.Tx, env outbox.Envelop
 		}
 		a := domain.Audience{National: true, Roles: []string{authz.RolePlatformAdmin}}
 		return s.deliver(ctx, tx, env, []domain.Notification{domain.DeadLetterTemplate(p, env.OccurredAt).ForAudience(a)})
-	case mechport.EventAreaFeedStale:
-		var p mechport.AreaFeedStaleV1
-		if err := decode(env, &p); err != nil {
-			return err
-		}
-		a := domain.Audience{National: true, Roles: []string{mechport.RoleCGHAdmin}}
-		return s.deliver(ctx, tx, env, []domain.Notification{domain.AreaFeedStaleTemplate(p, env.OccurredAt).ForAudience(a)})
 	case meteringport.EventEgressAnomaly:
 		// G5 (ADR-0024, mục 18 DLP): tenant phong bì = CHỦ DỮ LIỆU → chủ đề toàn tenant theo vai người
 		// nhận DLP (port.EgressAnomalyRoles — tạm, chờ khách Q5-5). Idempotent: inbox + (sự kiện, người nhận).
@@ -228,12 +155,6 @@ func (s *Service) HandleEvent(ctx context.Context, tx pgx.Tx, env outbox.Envelop
 		return s.deliver(ctx, tx, env, []domain.Notification{domain.OrgDeactivatedTemplate(p, env.OccurredAt).ForAudience(a)})
 	}
 	return nil // sự kiện không thuộc module: bỏ qua (binding thừa không làm hỏng hàng đợi)
-}
-
-// coopManagers là chủ đề "quản lý HTX của HTX coop" (khớp Principal.OrgRef + vai coop_manager).
-func coopManagers(coop uuid.UUID) domain.Audience {
-	c := coop
-	return domain.Audience{OrgRef: &c, Roles: []string{partyport.RoleCoopManager}}
 }
 
 // alertFarmers: tài khoản nông dân có thửa trong địa bàn cảnh báo (HTX US-NEWS-03) —

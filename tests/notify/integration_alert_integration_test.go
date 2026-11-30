@@ -39,7 +39,7 @@ func TestIntegrationAlertsNotifyAdmin_GIS_US_SYNC_02_CGH_FN07(t *testing.T) {
 	f.process(port.ConsumerIntegration, f.event(f.tenant, mechport.EventAreaFeedStale, mechport.AreaFeedStaleV1{
 		LastSyncAt: f.clk.Now().Add(-72 * time.Hour).Format(time.RFC3339), ThresholdHours: "48", AlertDate: "2026-09-30",
 		DetectedAt: f.clk.Now().Format(time.RFC3339)}))
-	if in := cgh.inbox(); len(in) != 1 || in[0]["kind"] != port.KindAreaFeedStale || !strings.Contains(in[0]["body"].(string), "48 giờ") {
+	if in := cgh.inbox(); len(in) != 1 || in[0]["kind"] != mechport.KindAreaFeedStale || !strings.Contains(in[0]["body"].(string), "48 giờ") {
 		t.Fatalf("Admin CGH nhận cảnh báo độ tươi: %v", in)
 	}
 }
