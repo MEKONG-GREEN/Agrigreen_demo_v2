@@ -51,7 +51,9 @@ rm -f "$out/agrigreen-realm.json.tmp"
 sed -e "s#http://localhost:3000#https://app.$domain#g" \
     -e "s#http://127.0.0.1:3000#https://app.$domain#g" \
     "$root/deploy/compose/keycloak/agrigreen-kn-admin-realm.json" > "$out/agrigreen-kn-admin-realm.json"
-for f in agrigreen-realm.json agrigreen-kn-admin-realm.json; do
+# ADR-0061: realm người dùng App KN (client agrigreen-access của APP_KN). URL web lấy từ AG_KN_WEB_PUBLIC_URL lúc nhập.
+cp "$root/deploy/compose/keycloak/kn-realm.json" "$out/kn-realm.json"
+for f in agrigreen-realm.json agrigreen-kn-admin-realm.json kn-realm.json; do
   if grep -q 'localhost' "$out/$f"; then
     echo "Realm VPS $f vẫn còn 'localhost' — kiểm tra lại realm dev" >&2; exit 1
   fi
@@ -59,7 +61,7 @@ done
 # Keycloak trong container chạy bằng uid khác → phải đọc được (realm không chứa bí mật,
 # chỉ placeholder ${AG_KC_CLIENT_SECRET}; umask 077 ở trên chỉ dành cho .env).
 chmod 755 "$root/deploy/compose/.vps" "$out" "$root/deploy/compose/.vps/notify"
-chmod 644 "$out/agrigreen-realm.json" "$out/agrigreen-kn-admin-realm.json"
+chmod 644 "$out/agrigreen-realm.json" "$out/agrigreen-kn-admin-realm.json" "$out/kn-realm.json"
 
-echo "Xong: $envf (đã thêm biến VPS), $out/agrigreen-realm.json, $out/agrigreen-kn-admin-realm.json"
+echo "Xong: $envf (đã thêm biến VPS), $out/agrigreen-realm.json, $out/agrigreen-kn-admin-realm.json, $out/kn-realm.json"
 echo "Cần bản ghi DNS A: app.$domain api.$domain auth.$domain admin.$domain files.$domain → IP của VPS"
