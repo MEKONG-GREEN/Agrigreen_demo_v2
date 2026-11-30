@@ -30,6 +30,7 @@ provides:
     - FormAvailability
     - FourEyes
     - GrantLookup
+    - HTXData
     - Households
     - ModuleEnablement
     - OrgCodes
@@ -50,6 +51,7 @@ provides:
   events:
     - pf.party.consent.recorded/v1
     - pf.party.context_epoch.bumped/v1
+    - pf.party.htx_anchor.claimed/v1
     - pf.party.org.created/v1
     - pf.party.org.deactivated/v1
     - pf.party.org.moved/v1
@@ -58,7 +60,7 @@ provides:
     - pf.party.share_grant.revoked/v1
     - pf.party.share_read.recorded/v1
   internal_events: []
-  publications: [pf_party_pub.org_tree/v1]
+  publications: [pf_party_pub.htx_anchor_aliases/v1, pf_party_pub.org_tree/v1]
   data_products: []
 consumes:
   events: []
@@ -67,6 +69,8 @@ permissions:
     - consent_reader
     - consent_writer
     - coop_manager
+    - htx_anchor_sync
+    - kn_anchor_sync
     - kn_national_admin
     - kn_officer
     - kn_province_admin

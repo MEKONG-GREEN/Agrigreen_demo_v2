@@ -1,4 +1,4 @@
-// Package handler: HTTP của neo HTX (D2 — ADR-0052; pf/cooperative). Admin API (MFA):
+// Package handler: HTTP của sổ neo HTX ở lõi (D2 — ADR-0052; pf/party từ #316). Admin API (MFA):
 //
 //	GET  /v1/htx-anchors                       danh sách (?status=provisional|claimed&q=<MST|mã tạm>&after=&limit=)
 //	POST /v1/htx-anchors                       lập HTX tạm {org_ref, created_by: kn|mkg, mst?, agreement_ref?}
@@ -18,9 +18,9 @@ import (
 	"github.com/google/uuid"
 	"github.com/shopspring/decimal"
 
-	"github.com/MEKONG-GREEN/Agrigreen_demo_v2/internal/platform/cooperative/anchor/app"
-	"github.com/MEKONG-GREEN/Agrigreen_demo_v2/internal/platform/cooperative/anchor/domain"
-	"github.com/MEKONG-GREEN/Agrigreen_demo_v2/internal/platform/cooperative/anchor/store"
+	"github.com/MEKONG-GREEN/Agrigreen_demo_v2/internal/platform/party/anchor/app"
+	"github.com/MEKONG-GREEN/Agrigreen_demo_v2/internal/platform/party/anchor/domain"
+	"github.com/MEKONG-GREEN/Agrigreen_demo_v2/internal/platform/party/anchor/store"
 	partyport "github.com/MEKONG-GREEN/Agrigreen_demo_v2/internal/platform/party/port"
 	"github.com/MEKONG-GREEN/Agrigreen_demo_v2/internal/shared/httpx"
 	"github.com/MEKONG-GREEN/Agrigreen_demo_v2/internal/shared/idempotency"
@@ -266,6 +266,20 @@ func (h Handler) claim(c *gin.Context) {
 	if !ok {
 		return
 	}
+	in, ok := claimInput(c)
+	if !ok {
+		return
+	}
+	rep, err := h.Svc.Claim(c.Request.Context(), id, in)
+	if err != nil {
+		httpx.Fail(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, rep)
+}
+
+// claimInput đọc thân nhận quyền (Admin API và bề mặt tài khoản dịch vụ hệ HTX dùng chung).
+func claimInput(c *gin.Context) (app.ClaimInput, bool) {
 	var req struct {
 		TargetOrgRef    string `json:"target_org_ref"`
 		AccountRef      string `json:"account_ref"`
@@ -274,27 +288,22 @@ func (h Handler) claim(c *gin.Context) {
 		DryRun          bool   `json:"dry_run"`
 	}
 	if !bind(c, &req) {
-		return
+		return app.ClaimInput{}, false
 	}
 	in := app.ClaimInput{VerifiedMST: req.VerifiedMST, VerificationRef: req.VerificationRef, DryRun: req.DryRun,
 		IdemKey: idempotency.KeyFromContext(c.Request.Context())}
 	var err error
 	if in.AccountRef, err = uuid.Parse(req.AccountRef); err != nil {
 		httpx.Fail(c, problem.Validation.WithField("account_ref", "phải là UUID"))
-		return
+		return app.ClaimInput{}, false
 	}
 	if req.TargetOrgRef != "" {
 		if in.TargetOrgRef, err = uuid.Parse(req.TargetOrgRef); err != nil {
 			httpx.Fail(c, problem.Validation.WithField("target_org_ref", "phải là UUID"))
-			return
+			return app.ClaimInput{}, false
 		}
 	}
-	rep, err := h.Svc.Claim(c.Request.Context(), id, in)
-	if err != nil {
-		httpx.Fail(c, err)
-		return
-	}
-	c.JSON(http.StatusOK, rep)
+	return in, true
 }
 
 func (h Handler) backfill(c *gin.Context) {

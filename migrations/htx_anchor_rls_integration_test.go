@@ -11,7 +11,8 @@ import (
 	"github.com/MEKONG-GREEN/Agrigreen_demo_v2/migrations"
 )
 
-// D2 (pf 20261013091454, ADR-0052): RLS trước và sau khi HTX thật nhận quyền neo. Mô hình đích: dữ liệu ở tenant LƯU KÝ
+// D2 (pf 20261013091454, ADR-0052; sổ neo ở lõi pf_party từ #316 — pf 20261129174900–03): RLS trước và sau khi HTX thật
+// nhận quyền neo. Sổ ghi bằng vai r_party; hệ HTX (r_cooperative) chỉ đọc hợp đồng pf_party_pub.v1_htx_anchor_aliases. Mô hình đích: dữ liệu ở tenant LƯU KÝ
 // (đồng sở hữu MKG + HTX, tenant s của seedScope — HTX C1, C2); Khuyến nông là bên thứ ba ở tenant riêng v, đọc qua
 // cấp phép (share_scope, purpose khuyen-nong — basis_ref = thỏa thuận HTX ở share_grant_terms); MKG vận hành tenant
 // lưu ký không gắn Nút (cả tenant). Nhận quyền chỉ đổi neo (bảng chiếu + bí danh + khóa nhận quyền), không đổi dòng
@@ -31,10 +32,10 @@ func TestHTXAnchorRLSAfterClaim_D2(t *testing.T) {
 
 	// Neo HTX tạm (KN lập) cho C1.
 	anchor, ev := ids.New(), ids.New()
-	scopeExec(ctx, t, tx, `INSERT INTO pf_coop.htx_anchor (tenant_id, anchor_id, anchor_key, mst, status, created_by_kind, created_by,
+	scopeExec(ctx, t, tx, `INSERT INTO pf_party.htx_anchor (tenant_id, anchor_id, anchor_key, mst, status, created_by_kind, created_by,
 	    provisional_org_ref, org_ref, agreement_ref, last_event_id, last_seq)
 	  VALUES ($1, $2, '0355555555', '0355555555', 'provisional', 'kn', gen_random_uuid(), $3, $3, 'TT-HTX/2026/01', $4, 1)`, s.tid, anchor, s.c1, ev)
-	scopeExec(ctx, t, tx, `INSERT INTO pf_coop.htx_anchor_alias (tenant_id, org_ref, anchor_id, role, event_id) VALUES ($1, $2, $3, 'provisional', $4)`,
+	scopeExec(ctx, t, tx, `INSERT INTO pf_party.htx_anchor_alias (tenant_id, org_ref, anchor_id, role, event_id) VALUES ($1, $2, $3, 'provisional', $4)`,
 		s.tid, s.c1, anchor, ev)
 
 	plotsOf := `SELECT ref FROM pf_coop.plot WHERE tenant_id = '` + s.tid.String() + `'`
@@ -42,9 +43,10 @@ func TestHTXAnchorRLSAfterClaim_D2(t *testing.T) {
 	confirmed := func() bool {
 		t.Helper()
 		var ok bool
-		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM pf_coop.htx_anchor_alias al JOIN pf_coop.htx_anchor a
-		    ON a.tenant_id = al.tenant_id AND a.anchor_id = al.anchor_id
-		    WHERE al.org_ref = $1 AND a.status = 'claimed')`, s.c1).Scan(&ok); err != nil {
+		// View chạy RLS theo chủ view: đặt tenant lưu ký trước khi đọc (check() để lại tenant của KN).
+		scopeExec(ctx, t, tx, `SELECT set_config('app.tenant_id', $1, true)`, s.tid.String())
+		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM pf_party_pub.v1_htx_anchor_aliases
+		    WHERE org_ref = $1 AND status = 'claimed')`, s.c1).Scan(&ok); err != nil {
 			t.Fatal(err)
 		}
 		return ok
@@ -83,12 +85,12 @@ func TestHTXAnchorRLSAfterClaim_D2(t *testing.T) {
 		if got := visible(ctx, t, tx, plotsOf); !sameSet(got, s.plot1, s.plot2, s.draft1, s.draft2) {
 			t.Errorf("%s: MKG thấy %v", phase, got)
 		}
-		// Neo chỉ thấy trong tenant lưu ký (p_tenant), KN không đọc được sổ neo của bên khác.
-		if got := visible(ctx, t, tx, `SELECT anchor_id FROM pf_coop.htx_anchor`); !sameSet(got, anchor) {
+		// Neo chỉ thấy trong tenant lưu ký (p_tenant): hệ HTX đọc qua hợp đồng của lõi, tenant khác không thấy.
+		if got := visible(ctx, t, tx, `SELECT anchor_id FROM pf_party_pub.v1_htx_anchor_aliases`); !sameSet(got, anchor) {
 			t.Errorf("%s: tenant lưu ký thấy neo %v", phase, got)
 		}
 		asViewer(ctx, t, tx, v.tid, uuid.Nil, sharePurpose)
-		if got := visible(ctx, t, tx, `SELECT anchor_id FROM pf_coop.htx_anchor`); len(got) != 0 {
+		if got := visible(ctx, t, tx, `SELECT anchor_id FROM pf_party_pub.v1_htx_anchor_aliases`); len(got) != 0 {
 			t.Errorf("%s: KN thấy neo của tenant lưu ký %v", phase, got)
 		}
 		asAdmin(ctx, t, tx)
@@ -98,20 +100,26 @@ func TestHTXAnchorRLSAfterClaim_D2(t *testing.T) {
 	if confirmed() {
 		t.Fatal("HTX tạm phải Chưa xác nhận")
 	}
-	// Nhận quyền (như app: khóa nhận quyền + bảng chiếu — không chạm dòng dữ liệu).
+	// Bảng cũ của hệ HTX chỉ đọc: r_cooperative không ghi sổ neo nữa.
 	asCoop(ctx, t, tx, s.tid, uuid.Nil, "")
+	if _, err := tryExec(ctx, t, tx, `INSERT INTO pf_coop.htx_anchor_claim (tenant_id, anchor_id, event_id, org_ref, claimed_at)
+	    VALUES ($1, gen_random_uuid(), gen_random_uuid(), $2, now())`, s.tid, s.c1); err == nil {
+		t.Fatal("pf_coop.htx_anchor_claim phải chỉ đọc với r_cooperative")
+	}
+	// Nhận quyền ở lõi (như app, vai r_party: khóa nhận quyền + bảng chiếu — không chạm dòng dữ liệu).
+	scopeExec(ctx, t, tx, `SELECT set_config('role', 'r_party', true), set_config('app.tenant_id', $1, true)`, s.tid.String())
 	claimEv := ids.New()
-	scopeExec(ctx, t, tx, `INSERT INTO pf_coop.htx_anchor_claim (tenant_id, anchor_id, event_id, org_ref, claimed_at) VALUES ($1, $2, $3, $4, now())`,
+	scopeExec(ctx, t, tx, `INSERT INTO pf_party.htx_anchor_claim (tenant_id, anchor_id, event_id, org_ref, claimed_at) VALUES ($1, $2, $3, $4, now())`,
 		s.tid, anchor, claimEv, s.c1)
-	scopeExec(ctx, t, tx, `UPDATE pf_coop.htx_anchor SET status = 'claimed', htx_account_ref = gen_random_uuid(), claimed_at = now(),
+	scopeExec(ctx, t, tx, `UPDATE pf_party.htx_anchor SET status = 'claimed', htx_account_ref = gen_random_uuid(), claimed_at = now(),
 	    claimed_by = gen_random_uuid(), last_event_id = $2, last_seq = 2 WHERE anchor_id = $1`, anchor, claimEv)
 	// Một lần nhận quyền mỗi neo (khóa chính) — lần hai bị chặn.
-	if _, err := tryExec(ctx, t, tx, `INSERT INTO pf_coop.htx_anchor_claim (tenant_id, anchor_id, event_id, org_ref, claimed_at)
+	if _, err := tryExec(ctx, t, tx, `INSERT INTO pf_party.htx_anchor_claim (tenant_id, anchor_id, event_id, org_ref, claimed_at)
 	    VALUES ($1, $2, gen_random_uuid(), $3, now())`, s.tid, anchor, s.c2); err == nil {
 		t.Fatal("nhận quyền lần hai phải bị khóa chính chặn")
 	}
-	// Bí danh chỉ ghi thêm: r_cooperative không xóa được.
-	if n, err := tryExec(ctx, t, tx, `DELETE FROM pf_coop.htx_anchor_alias WHERE anchor_id = $1`, anchor); err == nil && n > 0 {
+	// Bí danh chỉ ghi thêm: r_party không xóa được.
+	if n, err := tryExec(ctx, t, tx, `DELETE FROM pf_party.htx_anchor_alias WHERE anchor_id = $1`, anchor); err == nil && n > 0 {
 		t.Fatal("bí danh phải chỉ ghi thêm")
 	}
 	asAdmin(ctx, t, tx)

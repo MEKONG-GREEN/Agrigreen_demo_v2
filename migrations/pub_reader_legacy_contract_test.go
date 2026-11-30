@@ -202,6 +202,21 @@ func TestLegacyPublishedReaderAccessContract(t *testing.T) {
 		t.Fatal("#313 support export adds view access only")
 	}
 	additions.Access = append(additions.Access, support.Access...)
+	// NDC-ANCHOR-SERVICE (#316): sổ neo HTX ở lõi công bố pf_party_pub.v1_htx_anchor_aliases (đọc qua r_party_pub sẵn có);
+	// hệ HTX (r_cooperative) thành viên r_party_pub để đọc trạng thái xác nhận/bí danh thay bảng pf_coop.htx_anchor* cũ.
+	anchorRaw, err := os.ReadFile("../tests/golden/ndc316-anchor-aliases-access-additions.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var anchorAccess snapshot
+	if err := json.Unmarshal(anchorRaw, &anchorAccess); err != nil {
+		t.Fatal(err)
+	}
+	if len(anchorAccess.Roles) != 0 || len(anchorAccess.Memberships) != 1 {
+		t.Fatal("#316 adds view access and one r_cooperative → r_party_pub membership only")
+	}
+	additions.Access = append(additions.Access, anchorAccess.Access...)
+	additions.Memberships = append(additions.Memberships, anchorAccess.Memberships...)
 	// NDC-SHARE-FIELD-SCOPE (#317): hệ HTX công bố 3 view hồ sơ dùng chung (phụ lục A ADR-0061) — các vai đã là thành viên
 	// r_cooperative_pub đọc được; hệ HTX tự đọc cho cổng partyport.SharedHTXData (pf/cooperative khai consumes.publications)
 	// nên r_cooperative thêm membership r_cooperative_pub (đọc mọi view của schema, mã chỉ truy vấn confirmations, plots và
