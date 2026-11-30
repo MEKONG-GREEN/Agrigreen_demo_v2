@@ -53,6 +53,11 @@ jobs:
           BASE=""
           if [ "${{ github.event_name }}" = "pull_request" ]; then BASE="-base origin/${{ github.base_ref }}"; fi
           go run ./tools/knboundary $BASE
+      - name: sysboundary — ranh giới hệ MKG/HTX/CGH/lõi, baseline D-xx chỉ co lại (NDC-MKG-BOUNDARY-GATE #325)
+        run: |
+          BASE=""
+          if [ "${{ github.event_name }}" = "pull_request" ]; then BASE="-base origin/${{ github.base_ref }}"; fi
+          go run ./tools/sysboundary $BASE
       - name: docscheck — số ADR, giả định/roadmap/mã lỗi theo gói (WH-B)
         run: go run ./tools/docscheck
       - name: mfaflagcheck — cờ demo tắt MFA Admin API chỉ được bật trong tệp triển khai demo
