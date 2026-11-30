@@ -653,6 +653,59 @@ jobs:
           test "$(curl -s -o /dev/null -w '%{http_code}' -X OPTIONS -H 'Origin: http://evil.example' -H 'Access-Control-Request-Method: GET' http://127.0.0.1:8080/v1/me)" = 403
           # Không token → 401 problem+json (xác thực bật, không mở cửa).
           test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8080/v1/me)" = 401
+      - name: Realm kn và client dịch vụ bộ nối App KN (ADR-0061, issue 320) — token thật bị từ chối ngoài scope
+        run: |
+          set -eu
+          kc=http://127.0.0.1:8180
+          for r in agrigreen kn; do
+            test "$(curl -fsS --retry 10 --retry-delay 2 --retry-all-errors "$kc/realms/$r/.well-known/openid-configuration" | jq -r .issuer)" = "http://localhost:8180/realms/$r"
+          done
+          pw=$(sed -n 's/^KEYCLOAK_ADMIN_PASSWORD=//p' deploy/compose/.env | tr -d "'\"")
+          adm=$(curl -fsS --data-urlencode grant_type=password --data-urlencode client_id=admin-cli --data-urlencode username=admin \
+            --data-urlencode "password=$pw" "$kc/realms/master/protocol/openid-connect/token" | jq -r .access_token)
+          get() { curl -fsS -H "Authorization: Bearer $adm" "$kc/admin/realms/$1"; }
+          cid() { get "$1/clients?clientId=$2" | jq -r '.[0].id'; }
+          # Token client credentials; bí mật do Keycloak sinh lúc nhập realm, không in ra.
+          token() {
+            s=$(get "$1/clients/$(cid "$1" "$2")/client-secret" | jq -r .value)
+            curl -fsS --data-urlencode grant_type=client_credentials --data-urlencode "client_id=$2" --data-urlencode "client_secret=$s" \
+              "$kc/realms/$1/protocol/openid-connect/token" | jq -r .access_token
+          }
+          claims() { echo "$1" | cut -d. -f2 | tr '_-' '/+' | awk '{n = length($0) % 4; if (n == 2) $0 = $0 "=="; else if (n == 3) $0 = $0 "="; print}' | base64 -d; }
+          # Realm agrigreen: service account của bộ nối KHÔNG có vai client nào (không manage-users), vai realm hiệu lực chỉ
+          # gồm ba vai phạm vi (+ vai mặc định nếu Keycloak gán; realm import không gán cho service account khai sẵn).
+          sa=$(get "agrigreen/clients/$(cid agrigreen agrigreen-kn-connector)/service-account-user")
+          said=$(echo "$sa" | jq -r .id)
+          rm=$(cid agrigreen realm-management)
+          test "$(get "agrigreen/users/$said/role-mappings/clients/$rm/composite" | jq length)" = 0
+          test "$(get "agrigreen/users/$said/role-mappings" | jq '.clientMappings // {} | length')" = 0
+          got=$(get "agrigreen/users/$said/role-mappings/realm/composite" | jq -r '[.[].name] | sort | join(",")')
+          echo "vai hiệu lực của bộ nối: $got"
+          test "$(echo ",$got," | sed -e 's/,default-roles-agrigreen,/,/' -e 's/,offline_access,/,/' -e 's/,uma_authorization,/,/' -e 's/^,//' -e 's/,$//')" = "kn_anchor_sync,kn_grant_reader,kn_plot_import"
+          # tenant_id của service account đặt theo tenant KN của triển khai (ở đây một tenant ngẫu nhiên).
+          tid=$(cat /proc/sys/kernel/random/uuid)
+          echo "$sa" | jq --arg t "$tid" '.attributes = ((.attributes // {}) + {tenant_id: [$t]})' |
+            curl -fsS -X PUT -H "Authorization: Bearer $adm" -H 'Content-Type: application/json' -d @- "$kc/admin/realms/agrigreen/users/$said"
+          t=$(token agrigreen agrigreen-kn-connector)
+          claims "$t" | jq -e --arg t "$tid" '.tenant_id == $t and ((.amr // []) | length) == 0
+            and (.aud | if type == "array" then index("agrigreen-api") != null else . == "agrigreen-api" end)
+            and ((.realm_access.roles - ["default-roles-agrigreen", "offline_access", "kn_anchor_sync", "kn_grant_reader", "kn_plot_import"]) | length) == 0' > /dev/null
+          # Token thật của bộ nối bị từ chối ở API ngoài scope (Application API 8080, Admin API 8082).
+          for c in "8080 GET /v1/consents?subject_ref=$tid" "8080 GET /v1/plots?bbox=105,10,106,11" "8080 POST /v1/plots" \
+                   "8080 GET /v1/partner/cooperatives" "8082 GET /v1/accounts/users" "8082 POST /v1/share-grants" "8082 POST /v1/htx-anchors"; do
+            set -- $c
+            data=""; [ "$2" = POST ] && data='{}'
+            code=$(curl -s -o /dev/null -w '%{http_code}' -X "$2" -H "Authorization: Bearer $t" -H 'Content-Type: application/json' \
+              -H "Idempotency-Key: ci-$(cat /proc/sys/kernel/random/uuid)" ${data:+-d "$data"} "http://127.0.0.1:$1$3")
+            echo "bộ nối $2 :$1$3 → $code"; test "$code" = 403
+          done
+          # Realm kn: Access của APP_KN có manage-users CHỈ trong realm kn; token của realm kn không vào được API nền tảng.
+          ksa=$(get "kn/clients/$(cid kn agrigreen-access)/service-account-user" | jq -r .id)
+          get "kn/users/$ksa/role-mappings/clients/$(cid kn realm-management)" | jq -e 'map(.name) | index("manage-users") != null' > /dev/null
+          kt=$(token kn agrigreen-access)
+          test "$(claims "$kt" | jq -r .iss)" = "http://localhost:8180/realms/kn"
+          test "$(curl -s -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $kt" http://127.0.0.1:8080/v1/me)" = 401
+          test "$(curl -s -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $kt" http://127.0.0.1:8082/v1/accounts/users)" = 401
       - name: Internal API (mTLS) và optimizer
         run: |
           set -eu
@@ -738,6 +791,8 @@ jobs:
           docker compose $VPS up -d --build --wait --wait-timeout 900 api-platform api-internal ingest optimizer worker worker-internal outbox-publisher web-ops
           iss=$(curl -fsS --retry 30 --retry-delay 2 --retry-all-errors http://127.0.0.1:8180/realms/agrigreen/.well-known/openid-configuration | jq -r .issuer)
           test "$iss" = "https://auth.$D/realms/agrigreen"
+          # ADR-0061: realm người dùng App KN cũng được nhập trên VPS (prepare.sh sinh kn-realm.json).
+          test "$(curl -fsS "http://127.0.0.1:8180/realms/kn/.well-known/openid-configuration" | jq -r .issuer)" = "https://auth.$D/realms/kn"
           curl -fsS --retry 30 --retry-delay 2 --retry-all-errors -o /dev/null http://127.0.0.1:8080/readyz
           curl -fsS --retry 30 --retry-delay 2 --retry-all-errors -o /dev/null http://127.0.0.1:8081/readyz
           test "$(curl -s -o /dev/null -w '%{http_code}' -X OPTIONS -H "Origin: https://app.$D" -H 'Access-Control-Request-Method: GET' http://127.0.0.1:8080/v1/me)" = 204

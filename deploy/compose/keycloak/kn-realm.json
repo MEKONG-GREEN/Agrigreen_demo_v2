@@ -1,0 +1,148 @@
+{
+  "realm": "kn",
+  "enabled": true,
+  "displayName": "App Khuyến nông (realm người dùng KN, Local/Dev)",
+  "registrationAllowed": false,
+  "resetPasswordAllowed": false,
+  "smtpServer": {
+    "host": "${AG_SMTP_HOST:}", "port": "${AG_SMTP_PORT:587}", "from": "${AG_SMTP_FROM:}",
+    "user": "${AG_SMTP_USERNAME:}", "password": "${AG_SMTP_PASSWORD:}",
+    "auth": "${AG_KC_SMTP_AUTH:true}", "starttls": "${AG_KC_SMTP_STARTTLS:true}", "ssl": "${AG_KC_SMTP_SSL:false}"
+  },
+  "loginWithEmailAllowed": true,
+  "loginTheme": "agrigreen",
+  "eventsEnabled": true,
+  "eventsExpiration": 31536000,
+  "enabledEventTypes": ["LOGIN", "LOGIN_ERROR", "LOGOUT", "CODE_TO_TOKEN_ERROR", "UPDATE_PASSWORD", "UPDATE_TOTP", "REMOVE_TOTP"],
+  "duplicateEmailsAllowed": false,
+  "editUsernameAllowed": false,
+  "bruteForceProtected": true,
+  "bruteForceStrategy": "MULTIPLE",
+  "failureFactor": 5,
+  "maxDeltaTimeSeconds": 86400,
+  "waitIncrementSeconds": 900,
+  "maxFailureWaitSeconds": 900,
+  "minimumQuickLoginWaitSeconds": 60,
+  "quickLoginCheckMilliSeconds": 1000,
+  "permanentLockout": false,
+  "maxTemporaryLockouts": 0,
+  "accessTokenLifespan": 300,
+  "ssoSessionIdleTimeout": 14400,
+  "ssoSessionMaxLifespan": 86400,
+  "passwordPolicy": "length(12) and notUsername and passwordHistory(5)",
+  "otpPolicyType": "totp",
+  "otpPolicyAlgorithm": "HmacSHA1",
+  "otpPolicyDigits": 6,
+  "otpPolicyPeriod": 30,
+  "browserFlow": "kn browser",
+  "internationalizationEnabled": true,
+  "supportedLocales": ["vi", "en"],
+  "defaultLocale": "vi",
+  "attributes": {
+    "policy_note": "ADR-0061 mục 1 (29/11/2026): realm riêng cho người dùng App KN (APP_KN) trên cùng instance Keycloak của nền tảng. Keycloak chỉ giữ danh tính (sub, amr); vai, Nút, phòng, xã do Access của APP_KN giữ trong DB access (k_access.account.idp_id = sub). Service account agrigreen-access có manage-users CHỈ trong realm này, không chạm người dùng HTX/MKG của realm agrigreen. OTP theo vai realm admin (Access gán) bằng TOTP vì ảnh Keycloak nền tảng không có extension OTP qua email. Mật khẩu, khóa tạm, phiên theo realm agrigreen. Đặt lại mật khẩu do Access gọi Admin API (resetPasswordAllowed false). URL web của APP_KN lấy từ AG_KN_WEB_PUBLIC_URL lúc nhập realm."
+  },
+  "roles": {
+    "realm": [
+      { "name": "admin", "description": "Super Admin App KN, do Access của APP_KN gán: đăng nhập phải nhập TOTP (chưa có thì đăng ký ở lần đầu)" }
+    ]
+  },
+  "users": [
+    {
+      "username": "service-account-agrigreen-access",
+      "enabled": true,
+      "serviceAccountClientId": "agrigreen-access",
+      "clientRoles": { "realm-management": ["manage-users", "view-users", "query-users", "view-realm"] }
+    }
+  ],
+  "authenticatorConfig": [
+    { "alias": "kn-amr-pwd", "config": { "default.reference.value": "pwd", "default.reference.maxAge": "86400" } },
+    { "alias": "kn-amr-otp", "config": { "default.reference.value": "otp", "default.reference.maxAge": "86400" } },
+    { "alias": "kn-admin-role", "config": { "condUserRole": "admin", "negate": "false" } }
+  ],
+  "authenticationFlows": [
+    {
+      "alias": "kn browser",
+      "description": "Cookie hoặc mật khẩu, rồi TOTP khi tài khoản có vai admin; gắn amr pwd/otp",
+      "providerId": "basic-flow",
+      "topLevel": true,
+      "builtIn": false,
+      "authenticationExecutions": [
+        { "authenticator": "auth-cookie", "authenticatorFlow": false, "autheticatorFlow": false, "requirement": "ALTERNATIVE", "priority": 10, "userSetupAllowed": false },
+        { "flowAlias": "kn browser forms", "authenticatorFlow": true, "autheticatorFlow": true, "requirement": "ALTERNATIVE", "priority": 30, "userSetupAllowed": false }
+      ]
+    },
+    {
+      "alias": "kn browser forms",
+      "description": "Tên đăng nhập/mật khẩu, rồi TOTP theo vai admin",
+      "providerId": "basic-flow",
+      "topLevel": false,
+      "builtIn": false,
+      "authenticationExecutions": [
+        { "authenticator": "auth-username-password-form", "authenticatorConfig": "kn-amr-pwd", "authenticatorFlow": false, "autheticatorFlow": false, "requirement": "REQUIRED", "priority": 10, "userSetupAllowed": false },
+        { "flowAlias": "kn browser - TOTP admin", "authenticatorFlow": true, "autheticatorFlow": true, "requirement": "CONDITIONAL", "priority": 20, "userSetupAllowed": false }
+      ]
+    },
+    {
+      "alias": "kn browser - TOTP admin",
+      "description": "Người có vai admin PHẢI nhập TOTP; chưa có thì Keycloak thêm CONFIGURE_TOTP",
+      "providerId": "basic-flow",
+      "topLevel": false,
+      "builtIn": false,
+      "authenticationExecutions": [
+        { "authenticator": "conditional-user-role", "authenticatorConfig": "kn-admin-role", "authenticatorFlow": false, "autheticatorFlow": false, "requirement": "REQUIRED", "priority": 10, "userSetupAllowed": false },
+        { "authenticator": "auth-otp-form", "authenticatorConfig": "kn-amr-otp", "authenticatorFlow": false, "autheticatorFlow": false, "requirement": "REQUIRED", "priority": 20, "userSetupAllowed": false }
+      ]
+    }
+  ],
+  "clients": [
+    {
+      "clientId": "agrigreen-access",
+      "name": "Access của APP_KN — audience token đăng nhập và Keycloak Admin REST trong realm kn",
+      "description": "Confidential, chỉ service account (manage-users, view-users, query-users, view-realm của realm kn). Bí mật do Keycloak sinh lúc nhập realm, không nằm trong repo. Không đăng nhập người dùng.",
+      "enabled": true,
+      "publicClient": false,
+      "clientAuthenticatorType": "client-secret",
+      "serviceAccountsEnabled": true,
+      "standardFlowEnabled": false,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false
+    },
+    {
+      "clientId": "agrigreen-web",
+      "name": "Web App KN (APP_KN)",
+      "description": "Client công khai PKCE; token có aud agrigreen-access và amr cho Access của APP_KN.",
+      "enabled": true,
+      "publicClient": true,
+      "standardFlowEnabled": true,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": false,
+      "redirectUris": ["${AG_KN_WEB_PUBLIC_URL:https://kn.invalid}/*"],
+      "webOrigins": ["${AG_KN_WEB_PUBLIC_URL:https://kn.invalid}"],
+      "attributes": { "pkce.code.challenge.method": "S256", "client.session.idle.timeout": "14400", "post.logout.redirect.uris": "${AG_KN_WEB_PUBLIC_URL:https://kn.invalid}/*" },
+      "protocolMappers": [
+        { "name": "aud-access", "protocol": "openid-connect", "protocolMapper": "oidc-audience-mapper",
+          "config": { "included.client.audience": "agrigreen-access", "access.token.claim": "true", "id.token.claim": "false" } },
+        { "name": "amr", "protocol": "openid-connect", "protocolMapper": "oidc-amr-mapper", "config": { "access.token.claim": "true", "id.token.claim": "true" } }
+      ]
+    },
+    {
+      "clientId": "agrigreen-mobile",
+      "name": "App di động KN (APP_KN)",
+      "description": "Client công khai PKCE; phiên 24 giờ; token có aud agrigreen-access và amr cho Access của APP_KN.",
+      "enabled": true,
+      "publicClient": true,
+      "standardFlowEnabled": true,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": false,
+      "redirectUris": ["vn.agrigreen.app:/oauth2redirect"],
+      "attributes": { "pkce.code.challenge.method": "S256", "client.session.max.lifespan": "86400", "client.session.idle.timeout": "86400" },
+      "protocolMappers": [
+        { "name": "aud-access", "protocol": "openid-connect", "protocolMapper": "oidc-audience-mapper",
+          "config": { "included.client.audience": "agrigreen-access", "access.token.claim": "true", "id.token.claim": "false" } },
+        { "name": "amr", "protocol": "openid-connect", "protocolMapper": "oidc-amr-mapper", "config": { "access.token.claim": "true", "id.token.claim": "true" } }
+      ]
+    }
+  ]
+}
