@@ -519,7 +519,7 @@ Không tính vào `cap/import`/`cap/export`: nhận lô đối tác `pf/apiclien
 
 | Bên tiêu thụ | Dùng |
 |---|---|
-| `pf/mechanization` | hiện thực `MachineCounts` (sự kiện diện tích vụ vẫn đọc `ccport` — chỉ là `consumes.events`) |
+| `pf/mechanization` | Không còn (NDC-CGH-BOUNDARY #334): CGH là hệ riêng, chỉ cài cổng lõi `partyport.CoopMachineCounts`; diện tích vụ đọc bằng kiểu sinh `contracts/events` |
 | `pf/extension` | `Cooperatives.ByUnit`, `Plots.DigitizedByCommune` (bảng điều hành gộp G-02) |
 | `pf/cropcycle` (vụ + van collection) | `Plots.Get`, `DistanceM`, `Facts` |
 | Gốc lắp ráp | `SupplySource` (simulation), `AreaFarmers` (notify), `SeasonActivity` (party) đọc qua `coop.*` |

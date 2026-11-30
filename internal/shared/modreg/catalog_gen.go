@@ -62,7 +62,7 @@ var catalogDepends = map[string][]string{
 	"pf/geo":           {"pf/apiclient", "pf/metrics", "pf/party"},
 	"pf/hrm":           {"pf/evidence", "pf/export", "pf/forms", "pf/notify", "vault/identity"},
 	"pf/masterdata":    {"pf/kref", "pf/party", "pf/sync", "pf/workflow"},
-	"pf/mechanization": {"pf/cooperative", "pf/masterdata", "pf/metrics", "pf/party", "pf/reports", "vault/identity"},
+	"pf/mechanization": {"pf/masterdata", "pf/metrics", "pf/party", "pf/reports", "vault/identity"},
 	"pf/metering":      {"pf/apiclient"},
 	"pf/metrics":       {"pf/party", "pf/workflow"},
 	"pf/mrv":           {"pf/apiclient", "pf/party", "pf/sync"},
