@@ -7,12 +7,17 @@ import (
 )
 
 // Sổ định danh HTX theo mã số thuế ở lõi chung (ADR-0052; ADR-0061 bổ sung 30/11, #316): neo HTX, HTX tạm, nhận quyền.
-// pf/party là chủ ghi (pf_party.htx_anchor*); các hệ (App KN, App HTX) gọi qua API của lõi, hệ HTX đọc trạng thái xác
-// nhận qua view công bố pf_party_pub.v1_htx_anchor_aliases.
+// pf/party là chủ ghi (pf_party.htx_anchor*); các hệ (App KN, App HTX, MKG) gọi qua API của lõi, hệ HTX đọc trạng thái
+// xác nhận qua view công bố pf_party_pub.v1_htx_anchor_aliases.
 
 // RoleHTXAnchorSync là vai của tài khoản dịch vụ hệ HTX: CHỈ tra neo theo MST và nhận quyền ở /v1/connector/htx-anchors
 // (client và realm htx ở #323). Mọi lời gọi ghi vết kiểm toán pf_party.htx_anchor_connector_call.
 const RoleHTXAnchorSync = "htx_anchor_sync"
+
+// RoleMKGAnchorSync là vai của tài khoản dịch vụ MKG (client agrigreen-mkg-anchor, #329): CHỈ lập HTX tạm
+// (created_by_kind = mkg, Nút HTX đứng độc lập) và tra neo theo MST ở /v1/connector/htx-anchors, trong tenant của token;
+// org_ref của token là Nút MKG. Mọi lời gọi ghi vết kiểm toán pf_party.htx_anchor_connector_call.
+const RoleMKGAnchorSync = "mkg_anchor_sync"
 
 // EventHTXAnchorClaimed: HTX thật nhận quyền một neo — phát đúng một lần mỗi neo, cùng giao dịch với dòng sổ claimed.
 const EventHTXAnchorClaimed = "pf.party.htx_anchor.claimed"

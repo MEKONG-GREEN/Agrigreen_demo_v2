@@ -20,7 +20,7 @@ func TestPrototypeMaSoThueHTX(t *testing.T) {
 	w := newWorld(t)
 	coop := func(name, tax string) harness.Resp {
 		return w.root.Do(harness.Admin, http.MethodPost, "/v1/htx-anchors", "", map[string]any{
-			"created_by": "mkg", "mst": tax,
+			"created_by": "mkg", "manual_reason": "Quản trị lập tay thay MKG (kiểm thử)", "mst": tax,
 			"new_cooperative": map[string]any{"name": name, "admin_unit_code": communeNK, "parent_ref": w.teamNK},
 		})
 	}
@@ -90,7 +90,7 @@ func TestPrototypeNguoiDaiDienHTXOKhoDinhDanh(t *testing.T) {
 	nguon(t, "db-constraints.test.ts", "CCCD: mã hoá khi lưu, dịch vụ giải mã, che chỉ lộ 3 số cuối, giá trị che gửi lại không ghi đè")
 	w := newWorld(t)
 	r := w.want(w.root.Do(harness.Admin, http.MethodPost, "/v1/htx-anchors", "", map[string]any{
-		"created_by": "mkg", "new_cooperative": map[string]any{
+		"created_by": "mkg", "manual_reason": "Quản trị lập tay thay MKG (kiểm thử)", "new_cooperative": map[string]any{
 			"name": "HTX có người đại diện", "admin_unit_code": communeNK, "parent_ref": w.teamNK,
 			"representative": map[string]any{"full_name": "Phạm Văn Đại Diện", "phone": "0999000209"},
 		},

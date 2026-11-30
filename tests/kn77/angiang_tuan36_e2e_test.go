@@ -664,7 +664,7 @@ func TestKN77AnGiangTuan36(t *testing.T) {
 	// A platform Admin provisions a native HTX via the real D2 Neo HTTP flow.
 	// KN only reads the resulting org_ref; producer-record IDs are not HTX IDs.
 	seed := s.want(s.rootA.adm(http.MethodPost, "/v1/htx-anchors", map[string]any{
-		"created_by": "mkg", "new_cooperative": map[string]any{"name": "HTX Nông nghiệp Mỹ Hòa Hưng", "admin_unit_code": agC1, "parent_ref": nodes[agC1], "profile": map[string]any{"area_ha": "85.5"}},
+		"created_by": "mkg", "manual_reason": "Quản trị lập tay thay MKG (kiểm thử)", "new_cooperative": map[string]any{"name": "HTX Nông nghiệp Mỹ Hòa Hưng", "admin_unit_code": agC1, "parent_ref": nodes[agC1], "profile": map[string]any{"area_ha": "85.5"}},
 	}), http.StatusCreated, "Admin MKG lập HTX native qua Neo")
 	cref := str(seed.body, "org_ref")
 	// #271 (KN-STANDALONE-5-TT-DATA): KN không còn đọc HTX nền tảng qua /v1/kn/cooperatives* — HTX của KN là hồ sơ KN.

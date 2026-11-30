@@ -73,6 +73,7 @@ permissions:
     - kn_national_admin
     - kn_officer
     - kn_province_admin
+    - mkg_anchor_sync
     - mkg_sync
     - registry_admin
 shares: []

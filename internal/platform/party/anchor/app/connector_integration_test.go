@@ -66,6 +66,18 @@ func (f *fx) svcAccount() (context.Context, uuid.UUID, uuid.UUID) {
 	return tenant.WithID(authz.WithPrincipal(context.Background(), p), f.tid), actor, org
 }
 
+// manualReason là lý do thao tác tay bắt buộc khi quản trị lập HTX tạm thay MKG qua Admin API (#329).
+const manualReason = "MKG chưa nối tài khoản dịch vụ, lập tay"
+
+// mkgAccount là token client credentials của MKG (#329): chỉ vai mkg_anchor_sync, không MFA, org_ref = Nút MKG.
+func (f *fx) mkgAccount(roles ...string) (context.Context, uuid.UUID) {
+	actor, org := ids.New(), ids.New()
+	f.exec(`INSERT INTO pf_party.org (tenant_id, ref, kind, code, name, last_event_id, last_seq)
+	  VALUES ($1, $2, 'mkg', $3, 'Mekong Green', gen_random_uuid(), 1)`, f.tid, org, "M"+org.String()[24:])
+	p := authz.Principal{ActorRef: actor, TenantID: f.tid, OrgRef: org, Roles: append([]string{partyport.RoleMKGAnchorSync}, roles...)}
+	return tenant.WithID(authz.WithPrincipal(context.Background(), p), f.tid), actor
+}
+
 type auditRow struct {
 	Operation, Outcome string
 	MST                *string
@@ -372,5 +384,132 @@ func TestConnectorClaimByHTX_NDC316(t *testing.T) {
 		if claims[i].Operation != w.op || claims[i].Outcome != w.outcome || (w.op == "claim" && (claims[i].AnchorID == nil || *claims[i].AnchorID != a.AnchorID)) {
 			t.Fatalf("dòng %d: %+v muốn %v", i, claims[i], w)
 		}
+	}
+}
+
+// NDC-MKG-ANCHOR-CLIENT (#329, D-16): tài khoản dịch vụ MKG lập HTX tạm qua bề mặt bộ nối của lõi — created_by_kind = mkg
+// suy từ vai (không từ thân yêu cầu), Nút HTX đứng độc lập; gọi lại cùng khóa → cùng neo; trùng MST (kể cả neo do KN lập)
+// → 409 kèm existing_anchor_id; tra MST; token mang cả vai KN lẫn MKG → 403; mọi lời gọi một dòng vết kiểm toán; vai MKG
+// không nhận quyền, không gọi Admin API.
+func TestConnectorCreateByMKG_NDC329(t *testing.T) {
+	f := newFx(t)
+	reg := &sqlRegistrar{f: f, refs: map[string]uuid.UUID{}}
+	f.svc.Creator = reg
+	ctx, actor := f.mkgAccount()
+
+	key := "mkg-" + ids.New().String()
+	in := ConnectorCreateInput{Name: "HTX MKG lập", CommuneCode: "30001", MST: "1700 329-329", IdemKey: key}
+	a, replayed, err := f.svc.ConnectorCreate(ctx, in)
+	if err != nil || replayed || a.CreatedByKind != domain.CreatedByMKG || a.MST == nil || *a.MST != "1700329329" ||
+		a.Status != domain.StatusProvisional || a.CreatedBy != actor || a.Confirmation != domain.ConfirmationUnconfirmed {
+		t.Fatalf("MKG lập neo tạm: %+v %v", a, err)
+	}
+	if len(reg.got) != 1 || reg.got[0].ParentRef != uuid.Nil || reg.got[0].TaxCode != "1700329329" || reg.got[0].Representative != nil {
+		t.Fatalf("Nút HTX của MKG phải đứng độc lập, không người đại diện: %+v", reg.got)
+	}
+	var by string
+	if err := f.admin.QueryRow(context.Background(), `SELECT created_by_kind FROM pf_party.htx_anchor_event WHERE tenant_id = $1 AND anchor_id = $2`,
+		f.tid, a.AnchorID).Scan(&by); err != nil || by != "mkg" {
+		t.Fatalf("dòng sổ created_by_kind: %q %v", by, err)
+	}
+	again, replayed, err := f.svc.ConnectorCreate(ctx, in)
+	if err != nil || !replayed || again.AnchorID != a.AnchorID || len(reg.refs) != 1 {
+		t.Fatalf("gọi lại cùng khóa: %+v %v", again, err)
+	}
+	// Trùng MST với neo của chính MKG và với neo do App KN lập → 409 kèm existing_anchor_id, không tạo Nút.
+	dup := in
+	dup.IdemKey = "mkg-" + ids.New().String()
+	_, _, err = f.svc.ConnectorCreate(ctx, dup)
+	if p := problem.From(err); p == nil || p.Status != 409 || p.Code != ErrMSTTaken.Code || p.Extra["existing_anchor_id"] != a.AnchorID.String() {
+		t.Fatalf("trùng MST: %v", err)
+	}
+	kctx, _, _ := f.svcAccount()
+	kn, _, err := f.svc.ConnectorCreate(kctx, ConnectorCreateInput{Name: "HTX KN lập", CommuneCode: "30001", MST: "1700329330", IdemKey: "kn-329"})
+	if err != nil || kn.CreatedByKind != domain.CreatedByExtension {
+		t.Fatalf("KN lập neo tạm: %+v %v", kn, err)
+	}
+	_, _, err = f.svc.ConnectorCreate(ctx, ConnectorCreateInput{Name: "HTX MKG trùng KN", CommuneCode: "30001", MST: "1700-329-330", IdemKey: "mkg-dup-kn"})
+	if p := problem.From(err); p == nil || p.Status != 409 || p.Extra["existing_anchor_id"] != kn.AnchorID.String() || p.Extra["existing_created_by"] != "kn" {
+		t.Fatalf("MKG trùng MST của neo KN: %v", err)
+	}
+	if len(reg.refs) != 2 {
+		t.Fatalf("409 không được tạo Nút: %d Nút", len(reg.refs))
+	}
+	got, err := f.svc.ConnectorLookup(ctx, "1700-329-329")
+	if err != nil || got.AnchorID != a.AnchorID || got.CreatedByKind != "mkg" {
+		t.Fatalf("MKG tra MST: %+v %v", got, err)
+	}
+
+	// Token mang cả hai vai → 403 (ghi vết); vai MKG không nhận quyền, không gọi Admin API.
+	both, bothActor := f.mkgAccount(partyport.RoleAnchorSync)
+	if _, _, err := f.svc.ConnectorCreate(both, ConnectorCreateInput{Name: "HTX Hai vai", CommuneCode: "30001", IdemKey: "both"}); !errors.Is(err, problem.Forbidden) {
+		t.Fatalf("token hai vai: %v", err)
+	}
+	if _, err := f.svc.ConnectorClaim(ctx, a.AnchorID, ClaimInput{AccountRef: ids.New(), VerifiedMST: "1700329329", VerificationRef: "CV-329", IdemKey: "c"}); !errors.Is(err, problem.Forbidden) {
+		t.Fatalf("MKG nhận quyền: %v", err)
+	}
+	if _, _, err := f.svc.Create(ctx, CreateInput{CreatedBy: domain.CreatedByMKG, ManualReason: manualReason, IdemKey: "adm",
+		NewCooperative: &partyport.CooperativeRegistration{Name: "HTX", CommuneCode: "30001"}}); !errors.Is(err, problem.Forbidden) {
+		t.Fatalf("MKG gọi Admin API: %v", err)
+	}
+
+	var mine []auditRow
+	var bothRows []auditRow
+	for _, r := range f.audit() {
+		switch r.Actor {
+		case actor:
+			mine = append(mine, r)
+		case bothActor:
+			bothRows = append(bothRows, r)
+		}
+	}
+	want := []struct{ op, outcome string }{{"create", "created"}, {"create", "replayed"}, {"create", ErrMSTTaken.Code},
+		{"create", ErrMSTTaken.Code}, {"lookup", "found"}}
+	if len(mine) != len(want) {
+		t.Fatalf("vết kiểm toán MKG: %+v", mine)
+	}
+	for i, w := range want {
+		if mine[i].Operation != w.op || mine[i].Outcome != w.outcome {
+			t.Fatalf("dòng %d: %+v muốn %v", i, mine[i], w)
+		}
+	}
+	if len(bothRows) != 1 || bothRows[0].Outcome != problem.Forbidden.Code {
+		t.Fatalf("vết kiểm toán token hai vai: %+v", bothRows)
+	}
+}
+
+// D-38 (#329): trên Admin API, lập HTX tạm "do MKG" chỉ còn là thao tác tay có nhật ký — thiếu lý do hoặc lý do quá
+// ngắn/dài → 422; có lý do → ghi vào details của dòng sổ provisional_created cùng actor_ref. Lập "do KN" không cần lý do.
+func TestAdminCreateByMKGNeedsManualReason_NDC329(t *testing.T) {
+	f := newFx(t)
+	org := f.coop("")
+	for _, r := range []string{"", "   ", "quá ngắn", string(make([]rune, 501))} {
+		_, _, err := f.svc.Create(f.mkg(), CreateInput{OrgRef: org, CreatedBy: domain.CreatedByMKG, ManualReason: r, IdemKey: "m-" + ids.New().String()})
+		if p := problem.From(err); p == nil || p.Code != problem.Validation.Code || len(p.Errors) != 1 || p.Errors[0].Field != "manual_reason" {
+			t.Fatalf("lý do %q: %v", r, err)
+		}
+	}
+	if n := f.count(`SELECT count(*) FROM pf_party.htx_anchor WHERE tenant_id = $1`, f.tid); n != 0 {
+		t.Fatalf("thiếu lý do không được ghi sổ: %d neo", n)
+	}
+	ctx := f.mkg()
+	a, _, err := f.svc.Create(ctx, CreateInput{OrgRef: org, CreatedBy: domain.CreatedByMKG, ManualReason: "  " + manualReason + " ", IdemKey: "m-ok"})
+	if err != nil || a.CreatedByKind != domain.CreatedByMKG {
+		t.Fatalf("lập tay có lý do: %+v %v", a, err)
+	}
+	_, evs, err := f.svc.Get(ctx, a.AnchorID)
+	if err != nil || len(evs) != 1 || evs[0].Action != "provisional_created" {
+		t.Fatalf("sổ: %+v %v", evs, err)
+	}
+	var d map[string]string
+	if err := json.Unmarshal(evs[0].Details, &d); err != nil || d["manual_reason"] != manualReason {
+		t.Fatalf("nhật ký thao tác tay: %s %v", evs[0].Details, err)
+	}
+	kn, _, err := f.svc.Create(f.kn(), CreateInput{OrgRef: f.coop(""), CreatedBy: domain.CreatedByExtension, IdemKey: "k-ok"})
+	if err != nil {
+		t.Fatalf("KN lập không cần lý do: %v", err)
+	}
+	if _, evs, _ := f.svc.Get(ctx, kn.AnchorID); len(evs) != 1 || len(evs[0].Details) != 0 {
+		t.Fatalf("dòng sổ KN không có details: %+v", evs)
 	}
 }

@@ -3,9 +3,10 @@ package app
 // Bề mặt sổ neo HTX ở lõi cho tài khoản dịch vụ của các hệ (NDC-ANCHOR-SERVICE #316, ADR-0061 mục 2 bước 1–3, bổ sung
 // 30/11):
 //
-//   - ConnectorCreate (App KN, vai kn_anchor_sync): lõi tạo Nút HTX + neo tạm, created_by_kind = kn cố định; bắt buộc khóa
-//     idempotency (gọi lại → cùng neo); trùng MST → 409 kèm existing_anchor_id (ADR-0052).
-//   - ConnectorLookup (kn_anchor_sync hoặc htx_anchor_sync): tra neo theo MST chuẩn hóa.
+//   - ConnectorCreate (App KN, vai kn_anchor_sync; MKG, vai mkg_anchor_sync — #329): lõi tạo Nút HTX + neo tạm,
+//     created_by_kind suy từ vai (kn | mkg); bắt buộc khóa idempotency (gọi lại → cùng neo); trùng MST → 409 kèm
+//     existing_anchor_id (ADR-0052).
+//   - ConnectorLookup (kn_anchor_sync, mkg_anchor_sync hoặc htx_anchor_sync): tra neo theo MST chuẩn hóa.
 //   - ConnectorClaim (App HTX, vai htx_anchor_sync): nhận quyền theo quy tắc ADR-0052 (một lần mỗi neo, lũy đẳng).
 //   - Mọi lời gọi đã qua kiểm vai ghi một dòng vết kiểm toán pf_party.htx_anchor_connector_call: thành công cùng giao
 //     dịch với dữ liệu, lỗi ở giao dịch riêng sau khi lùi. Không ghi được → ErrAuditUnavailable, không trả dữ liệu.
@@ -89,7 +90,8 @@ func (s *Service) connectorCall(ctx context.Context, op, idemKey string, roles .
 	return p, c, nil
 }
 
-// ConnectorCreateInput là đầu vào lập HTX tạm từ App KN: chỉ tên, xã, MST (tùy chọn) — không người đại diện, không PII.
+// ConnectorCreateInput là đầu vào lập HTX tạm từ App KN hoặc MKG: chỉ tên, xã, MST (tùy chọn) — không người đại diện,
+// không PII.
 type ConnectorCreateInput struct {
 	Name        string
 	CommuneCode string
@@ -97,19 +99,30 @@ type ConnectorCreateInput struct {
 	IdemKey     string
 }
 
-// ConnectorCreate lập Nút HTX + neo tạm created_by_kind = kn cho tài khoản dịch vụ App KN. Trả (neo, đã có theo IdemKey).
+// ConnectorCreate lập Nút HTX + neo tạm cho tài khoản dịch vụ App KN hoặc MKG. Bên lập (created_by_kind) suy từ vai, không
+// lấy từ thân yêu cầu; token mang cả hai vai → 403. Trả (neo, đã có theo IdemKey).
+//
+//   - App KN (kn): Nút HTX đặt dưới Nút công tác của token (org_ref = TTKN tỉnh) — party kiểm xã thuộc địa bàn, RLS phạm vi
+//     Nút của pf_coop (p_scope) thấy hồ sơ vừa tạo.
+//   - MKG (mkg, #329): Nút HTX đứng độc lập vì cây tổ chức không cho HTX dưới Nút MKG (party/domain.AllowedParent);
+//     org_ref của token = Nút MKG cho phạm vi ghi toàn tenant.
 func (s *Service) ConnectorCreate(ctx context.Context, in ConnectorCreateInput) (Anchor, bool, error) {
-	p, call, err := s.connectorCall(ctx, "create", in.IdemKey, partyport.RoleAnchorSync)
+	p, call, err := s.connectorCall(ctx, "create", in.IdemKey, partyport.RoleAnchorSync, partyport.RoleMKGAnchorSync)
 	if err != nil {
 		return Anchor{}, false, err
 	}
 	if m, err := domain.NormalizeMST(in.MST); err == nil {
 		call.MST = &m
 	}
-	// Nút HTX đặt dưới Nút công tác của tài khoản dịch vụ (org_ref = TTKN tỉnh): party kiểm xã thuộc địa bàn, và RLS
-	// phạm vi Nút của pf_coop (p_scope) thấy được hồ sơ vừa tạo.
-	a, replayed, err := s.create(ctx, p, CreateInput{CreatedBy: domain.CreatedByExtension, MST: in.MST, IdemKey: in.IdemKey,
-		NewCooperative: &partyport.CooperativeRegistration{Name: in.Name, CommuneCode: strings.TrimSpace(in.CommuneCode), ParentRef: p.OrgRef}}, &call)
+	by, parent := domain.CreatedByExtension, p.OrgRef
+	if p.Has(partyport.RoleMKGAnchorSync) {
+		if p.Has(partyport.RoleAnchorSync) {
+			return Anchor{}, false, s.recordFailure(ctx, call, problem.Forbidden.WithDetail("tài khoản dịch vụ chỉ mang vai của một hệ"))
+		}
+		by, parent = domain.CreatedByMKG, uuid.Nil
+	}
+	a, replayed, err := s.create(ctx, p, CreateInput{CreatedBy: by, MST: in.MST, IdemKey: in.IdemKey,
+		NewCooperative: &partyport.CooperativeRegistration{Name: in.Name, CommuneCode: strings.TrimSpace(in.CommuneCode), ParentRef: parent}}, &call)
 	if err != nil {
 		return Anchor{}, false, s.recordFailure(ctx, call, err)
 	}
@@ -118,7 +131,7 @@ func (s *Service) ConnectorCreate(ctx context.Context, in ConnectorCreateInput) 
 
 // ConnectorLookup tra neo theo MST chuẩn hóa cho tài khoản dịch vụ App KN; không có → ErrNotFound.
 func (s *Service) ConnectorLookup(ctx context.Context, raw string) (Anchor, error) {
-	_, call, err := s.connectorCall(ctx, "lookup", "", partyport.RoleAnchorSync, partyport.RoleHTXAnchorSync)
+	_, call, err := s.connectorCall(ctx, "lookup", "", partyport.RoleAnchorSync, partyport.RoleMKGAnchorSync, partyport.RoleHTXAnchorSync)
 	if err != nil {
 		return Anchor{}, err
 	}

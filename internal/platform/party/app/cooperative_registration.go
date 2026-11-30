@@ -13,10 +13,11 @@ import (
 
 // RegisterCooperative là đường nội bộ cho D2; POST tổ chức chung không tạo HTX.
 // Khóa ổn định giữ cơ chế hoàn tất hồ sơ hai bước khi gửi lại (coop.go).
-// Tài khoản dịch vụ bộ nối App KN (port.RoleAnchorSync, #316) chỉ tạo được Nút HTX không kèm người đại diện, trong phạm vi
-// org_ref của token — kiểm như CreateOrg nhưng không qua vai quản trị nên không mở API sổ tổ chức nào khác.
+// Tài khoản dịch vụ bộ nối App KN (port.RoleAnchorSync, #316) và MKG (port.RoleMKGAnchorSync, #329) chỉ tạo được Nút HTX
+// không kèm người đại diện, trong phạm vi org_ref của token — kiểm như CreateOrg nhưng không qua vai quản trị nên không mở
+// API sổ tổ chức nào khác.
 func (r *Registry) RegisterCooperative(ctx context.Context, in port.CooperativeRegistration) (uuid.UUID, error) {
-	p, err := authz.Require(ctx, append([]string{port.RoleAnchorSync}, orgNodeRoles...)...)
+	p, err := authz.Require(ctx, append([]string{port.RoleAnchorSync, port.RoleMKGAnchorSync}, orgNodeRoles...)...)
 	if err != nil {
 		return uuid.Nil, err
 	}
