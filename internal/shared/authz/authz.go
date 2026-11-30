@@ -22,6 +22,14 @@ const (
 	RolePlatformAdmin = "platform_admin"
 )
 
+// Vai của hệ HTX, CGH mà module lõi cần nhắc (pf/reports) — để lõi không import port của hệ chỉ để lấy tên vai
+// (#326, báo cáo #324 D-06). Giá trị trùng hằng ở port của module chủ.
+const (
+	RoleCoopManager = "coop_manager" // quản lý HTX (khai ở pf/party)
+	RoleCGHViewer   = "cgh_viewer"   // xem toàn vùng CGH (pf/mechanization)
+	RoleCGHAdmin    = "cgh_admin"    // Admin Bản đồ CGH (pf/mechanization)
+)
+
 // Principal là người gọi đã xác thực.
 type Principal struct {
 	ActorRef uuid.UUID // = sub của token; mã tham chiếu, không phải định danh
