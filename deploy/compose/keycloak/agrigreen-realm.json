@@ -138,6 +138,8 @@
       { "name": "kn_anchor_sync", "description": "Tài khoản dịch vụ bộ nối App Khuyến nông (client credentials, #316): chỉ tạo neo HTX tạm và tra neo theo MST ở /v1/connector/htx-anchors, trong phạm vi org_ref; mọi lời gọi ghi vết kiểm toán (ADR-0061)" },
       { "name": "mkg_anchor_sync", "description": "Tài khoản dịch vụ MKG (client agrigreen-mkg-anchor, #329): chỉ lập HTX tạm (created_by_kind = mkg) và tra neo theo MST ở /v1/connector/htx-anchors, phạm vi cả tenant; mọi lời gọi ghi vết kiểm toán (ADR-0061)" },
       { "name": "htx_anchor_sync", "description": "Tài khoản dịch vụ hệ HTX (client credentials, #316; realm htx và client ở #323): chỉ tra neo HTX theo MST và nhận quyền ở /v1/connector/htx-anchors; mọi lời gọi ghi vết kiểm toán (ADR-0061)" },
+      { "name": "kn_grant_reader", "description": "Tài khoản dịch vụ bộ nối App KN (client agrigreen-kn-connector, ADR-0061): đọc cấp quyền chia sẻ KN nhận và trường được chia sẻ. Không đề xuất, duyệt, thu hồi" },
+      { "name": "kn_plot_import", "description": "Tài khoản dịch vụ bộ nối App KN (client agrigreen-kn-connector, ADR-0061): nhập thửa HTX vừa nhận quyền vào pf/geo (một lần, có đối soát). Không sửa thửa khác" },
       { "name": "login_totp_required", "description": "D24 (CEO 13/10/2026): vai ĐÁNH DẤU, không cấp trực tiếp — vai cán bộ KN và vai quản trị bắt MFA là vai tổng hợp chứa vai này; luồng \"agrigreen browser\" bắt TOTP, tự mở đăng ký ở lần đầu (accounts/port.LoginTOTPRoles)" },
       { "name": "offline_access", "description": "Refresh token ngoại tuyến (app hiện trường, tối đa 72 giờ không trực tuyến — mục 15)" },
       { "name": "default-roles-agrigreen", "description": "Vai mặc định của realm — KHÔNG gồm vai nghiệp vụ nào", "composite": true, "composites": { "realm": ["offline_access"] } }
@@ -161,6 +163,12 @@
       "enabled": true,
       "serviceAccountClientId": "agrigreen-mkg-sync",
       "realmRoles": ["mkg_sync"]
+    },
+    {
+      "username": "service-account-agrigreen-kn-connector",
+      "enabled": true,
+      "serviceAccountClientId": "agrigreen-kn-connector",
+      "realmRoles": ["kn_anchor_sync", "kn_grant_reader", "kn_plot_import"]
     },
     {
       "username": "service-account-agrigreen-mkg-anchor",
@@ -499,6 +507,19 @@
       "clientId": "agrigreen-mkg-sync",
       "name": "MKG (api-internal, mkg/fieldops) — tài khoản dịch vụ đọc bề mặt đối tác của nền tảng (ADR-0020)",
       "description": "Client credentials, không đăng nhập người dùng. tenant_id của service account là tenant MKG (ADR-0020). Chỉ vai mkg_sync: /v1/partner/* của Application API, đọc khi tenant chương trình đã cấp quyền chia sẻ (POST /v1/share-grants).",
+      "enabled": true,
+      "publicClient": false,
+      "clientAuthenticatorType": "client-secret",
+      "serviceAccountsEnabled": true,
+      "standardFlowEnabled": false,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "defaultClientScopes": ["basic", "roles", "agrigreen-claims"]
+    },
+    {
+      "clientId": "agrigreen-kn-connector",
+      "name": "Bộ nối App KN (APP_KN) — tài khoản dịch vụ gọi nền dùng chung (ADR-0061)",
+      "description": "Client credentials, không đăng nhập người dùng, bí mật do Keycloak sinh. Chỉ vai kn_anchor_sync, kn_grant_reader, kn_plot_import; KHÔNG manage-users/realm-management. tenant_id của service account đặt theo tenant KN.",
       "enabled": true,
       "publicClient": false,
       "clientAuthenticatorType": "client-secret",
