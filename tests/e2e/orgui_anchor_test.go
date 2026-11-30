@@ -25,7 +25,7 @@ func TestCreateAnchoredCooperativeORGUI(t *testing.T) {
 	if public.Code() != "party.cooperative_requires_anchor" || public.Str("redirect") != "/quan-tri/neo-htx" {
 		t.Fatalf("không chỉ sang Neo: %s", trim(public.Raw))
 	}
-	body := map[string]any{"created_by": "mkg", "mst": "1600-123-456", "agreement_ref": "TT-ORG-NEO-003", "new_cooperative": map[string]any{
+	body := map[string]any{"created_by": "mkg", "manual_reason": "Quản trị lập tay thay MKG (kiểm thử)", "mst": "1600-123-456", "agreement_ref": "TT-ORG-NEO-003", "new_cooperative": map[string]any{
 		"name": "HTX Neo kiểm thử", "admin_unit_code": communeNK,
 		"representative": map[string]any{"full_name": "Người Đại Diện Tổng Hợp", "phone": "0999000703"},
 		"profile": map[string]any{"area_ha": "180.50", "established_on": "2019-03-01", "address": "Trụ sở tổng hợp",

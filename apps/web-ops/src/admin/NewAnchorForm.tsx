@@ -23,6 +23,7 @@ function Form({ onCreated }: { onCreated: (id: string) => void }) {
   const [commune, setCommune] = useState("");
   const [mst, setMst] = useState("");
   const [agreement, setAgreement] = useState("");
+  const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
   const [retryOnly, setRetryOnly] = useState(false);
   const [problem, setProblem] = useState<ApiProblem | null>(null);
@@ -33,13 +34,16 @@ function Form({ onCreated }: { onCreated: (id: string) => void }) {
   const communes = useAsync(() => province ? collectPages(cursor => unwrap(api.GET("/v1/masterdata/admin-units", { params: { query: { parent: province, at: day, cursor, limit: 200 } } }))) : Promise.resolve([]), [api, province, day]);
   const validCommunes = (communes.data ?? []).filter(u => u.level === "commune" && u.parent_code === province && unitValidOn(u, day));
   const validMST = !mst.trim() || normalizeMST(mst) !== null;
+  // Quản trị nền tảng lập thay MKG: thao tác tay, bắt buộc lý do ghi vào sổ neo (#329); MKG tự lập qua tài khoản dịch vụ.
+  const byMKG = principal?.roles.includes("platform_admin") ?? false;
+  const validReason = !byMKG || [...reason.trim()].length >= 10;
   const submit = async (e: FormEvent) => {
     e.preventDefault();
-    if (!name.trim() || !validMST || !validCommunes.some(u => u.code === commune)) return;
+    if (!name.trim() || !validMST || !validReason || !validCommunes.some(u => u.code === commune)) return;
     setBusy(true); setProblem(null); setFailure(false);
     try {
-      const a = await createProvisional(adminApi, { created_by: principal?.roles.includes("platform_admin") ? "mkg" : "kn", mst: mst.trim() || undefined, agreement_ref: agreement.trim() || undefined, new_cooperative: { name: name.trim(), admin_unit_code: commune } }, idem);
-      setIdem(newIdempotencyKey()); setRetryOnly(false); setName(""); setMst(""); setAgreement(""); onCreated(a.anchor_id);
+      const a = await createProvisional(adminApi, { created_by: byMKG ? "mkg" : "kn", manual_reason: byMKG ? reason.trim() : undefined, mst: mst.trim() || undefined, agreement_ref: agreement.trim() || undefined, new_cooperative: { name: name.trim(), admin_unit_code: commune } }, idem);
+      setIdem(newIdempotencyKey()); setRetryOnly(false); setName(""); setMst(""); setAgreement(""); setReason(""); onCreated(a.anchor_id);
     } catch (err) {
       const p = err instanceof ApiProblem ? err : null;
       setProblem(p); setFailure(!p);
@@ -61,8 +65,9 @@ function Form({ onCreated }: { onCreated: (id: string) => void }) {
         <label className="field"><span>Xã</span><select aria-label="Xã của HTX mới" value={commune} onChange={e => setCommune(e.target.value)} required disabled={!province || !communes.data}><option value="">Chọn xã</option>{validCommunes.map(u => <option key={u.code} value={u.code}>{u.name}</option>)}</select></label>
         <label className="field"><span>Mã số thuế (tùy chọn)</span><input aria-label="Mã số thuế HTX mới" value={mst} onChange={e => setMst(e.target.value)} aria-invalid={!validMST} />{!validMST && <small role="alert">Mã số thuế gồm 10 số hoặc 10 số và mã chi nhánh 3 số.</small>}</label>
         <label className="field"><span>Thỏa thuận HTX (căn cứ chia sẻ)</span><input aria-label="Thỏa thuận HTX mới" value={agreement} onChange={e => setAgreement(e.target.value)} maxLength={200} /></label>
+        {byMKG && <label className="field"><span>Lý do lập tay thay MKG (bắt buộc, ghi vào sổ neo)</span><input aria-label="Lý do lập tay HTX mới" value={reason} onChange={e => setReason(e.target.value)} required minLength={10} maxLength={500} /></label>}
       </div>
     </fieldset>
-    <div><button type="submit" className="btn btn-primary" disabled={busy || !name.trim() || !validMST || !validCommunes.some(u => u.code === commune)}>{busy ? "Đang hoàn tất…" : retryOnly ? "Thử lại để hoàn tất" : "Tạo HTX và lập neo"}</button></div>
+    <div><button type="submit" className="btn btn-primary" disabled={busy || !name.trim() || !validMST || !validReason || !validCommunes.some(u => u.code === commune)}>{busy ? "Đang hoàn tất…" : retryOnly ? "Thử lại để hoàn tất" : "Tạo HTX và lập neo"}</button></div>
   </form>;
 }
