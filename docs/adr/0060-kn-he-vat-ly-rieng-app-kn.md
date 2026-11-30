@@ -5,6 +5,7 @@
 **Thay thế một phần:** [ADR-0055](0055-tach-he-thong-khuyen-nong.md) — câu Q-KNS-02 và dòng "Binary/realm" của bảng bố cục đích (mục 2). Các phần khác của ADR-0055 không đổi, trong đó giữ Q-KNS-01.
 **Căn cứ:** kế hoạch PA1 đã duyệt (kn-handoff `PLAN-KN-PA1-20261116.md`); báo cáo đối chiếu APP_KN_v1.0 `dev@01121e5` với nền tảng `dev@360276fb` (kn-handoff `reports/app-kn-v1-tuong-thich-20261115.md`).
 **Liên quan:** [ADR-0033](0033-cong-tich-hop-mkg-nhu-moi-doi-tac.md) (cổng tích hợp, feed), [ADR-0032](0032-don-vi-hanh-chinh-co-hieu-luc-va-ke-thua.md) (ĐVHC), [ADR-0049](0049-cap-price-pf-price.md) (Báo giá), [ADR-0029](0029-k-ref-ban-chieu-loi-moi-cum.md) (`k_ref`).
+**Bổ sung bởi:** [ADR-0061](0061-nen-dung-chung.md) (lớp liên thông nền dùng chung).
 
 ## Bối cảnh
 
