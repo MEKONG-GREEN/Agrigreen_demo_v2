@@ -104,8 +104,9 @@ type ConnectorCreateInput struct {
 //
 //   - App KN (kn): Nút HTX đặt dưới Nút công tác của token (org_ref = TTKN tỉnh) — party kiểm xã thuộc địa bàn, RLS phạm vi
 //     Nút của pf_coop (p_scope) thấy hồ sơ vừa tạo.
-//   - MKG (mkg, #329): Nút HTX đứng độc lập vì cây tổ chức không cho HTX dưới Nút MKG (party/domain.AllowedParent);
-//     org_ref của token = Nút MKG cho phạm vi ghi toàn tenant.
+//   - MKG (mkg, #329): phạm vi cả tenant như Nút MKG; Nút HTX đứng độc lập vì cây tổ chức không cho HTX dưới Nút MKG
+//     (party/domain.AllowedParent). Lời gọi chạy không gắn Nút (bỏ org_ref của token nếu có): app.node_id = Nút MKG
+//     làm RLS p_scope của pf_coop chặn hồ sơ của Nút HTX độc lập.
 func (s *Service) ConnectorCreate(ctx context.Context, in ConnectorCreateInput) (Anchor, bool, error) {
 	p, call, err := s.connectorCall(ctx, "create", in.IdemKey, partyport.RoleAnchorSync, partyport.RoleMKGAnchorSync)
 	if err != nil {
@@ -120,6 +121,8 @@ func (s *Service) ConnectorCreate(ctx context.Context, in ConnectorCreateInput) 
 			return Anchor{}, false, s.recordFailure(ctx, call, problem.Forbidden.WithDetail("tài khoản dịch vụ chỉ mang vai của một hệ"))
 		}
 		by, parent = domain.CreatedByMKG, uuid.Nil
+		p.OrgRef = uuid.Nil
+		ctx = authz.WithPrincipal(ctx, p)
 	}
 	a, replayed, err := s.create(ctx, p, CreateInput{CreatedBy: by, MST: in.MST, IdemKey: in.IdemKey,
 		NewCooperative: &partyport.CooperativeRegistration{Name: in.Name, CommuneCode: strings.TrimSpace(in.CommuneCode), ParentRef: parent}}, &call)

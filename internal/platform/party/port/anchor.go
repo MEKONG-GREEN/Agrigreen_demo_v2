@@ -15,8 +15,8 @@ import (
 const RoleHTXAnchorSync = "htx_anchor_sync"
 
 // RoleMKGAnchorSync là vai của tài khoản dịch vụ MKG (client agrigreen-mkg-anchor, #329): CHỈ lập HTX tạm
-// (created_by_kind = mkg, Nút HTX đứng độc lập) và tra neo theo MST ở /v1/connector/htx-anchors, trong tenant của token;
-// org_ref của token là Nút MKG. Mọi lời gọi ghi vết kiểm toán pf_party.htx_anchor_connector_call.
+// (created_by_kind = mkg, Nút HTX đứng độc lập) và tra neo theo MST ở /v1/connector/htx-anchors, phạm vi cả tenant của
+// token (không gắn Nút). Mọi lời gọi ghi vết kiểm toán pf_party.htx_anchor_connector_call.
 const RoleMKGAnchorSync = "mkg_anchor_sync"
 
 // EventHTXAnchorClaimed: HTX thật nhận quyền một neo — phát đúng một lần mỗi neo, cùng giao dịch với dòng sổ claimed.

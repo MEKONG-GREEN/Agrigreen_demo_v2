@@ -38,8 +38,12 @@ func (r *sqlRegistrar) RegisterCooperative(_ context.Context, in partyport.Coope
 		return ref, nil
 	}
 	ref := ids.New()
+	var parent *uuid.UUID // Nút HTX đứng độc lập (MKG, #329) → parent_ref NULL
+	if in.ParentRef != uuid.Nil {
+		parent = &in.ParentRef
+	}
 	r.f.exec(`INSERT INTO pf_party.org (tenant_id, ref, kind, code, name, admin_unit_code, parent_ref, last_event_id, last_seq)
-	  VALUES ($1, $2, 'cooperative', $3, $4, $5, $6, gen_random_uuid(), 1)`, r.f.tid, ref, "H"+ref.String()[24:], in.Name, in.CommuneCode, in.ParentRef)
+	  VALUES ($1, $2, 'cooperative', $3, $4, $5, $6, gen_random_uuid(), 1)`, r.f.tid, ref, "H"+ref.String()[24:], in.Name, in.CommuneCode, parent)
 	var tax *string
 	if in.TaxCode != "" {
 		tax = &in.TaxCode
@@ -69,7 +73,8 @@ func (f *fx) svcAccount() (context.Context, uuid.UUID, uuid.UUID) {
 // manualReason là lý do thao tác tay bắt buộc khi quản trị lập HTX tạm thay MKG qua Admin API (#329).
 const manualReason = "MKG chưa nối tài khoản dịch vụ, lập tay"
 
-// mkgAccount là token client credentials của MKG (#329): chỉ vai mkg_anchor_sync, không MFA, org_ref = Nút MKG.
+// mkgAccount là token client credentials của MKG (#329): chỉ vai mkg_anchor_sync, không MFA; mang org_ref = Nút MKG để
+// kiểm lời gọi vẫn chạy không gắn Nút (phạm vi MKG là cả tenant).
 func (f *fx) mkgAccount(roles ...string) (context.Context, uuid.UUID) {
 	actor, org := ids.New(), ids.New()
 	f.exec(`INSERT INTO pf_party.org (tenant_id, ref, kind, code, name, last_event_id, last_seq)
@@ -442,9 +447,8 @@ func TestConnectorCreateByMKG_NDC329(t *testing.T) {
 
 	// Token mang cả hai vai → 403 (ghi vết); vai MKG không nhận quyền, không gọi Admin API.
 	both, bothActor := f.mkgAccount(partyport.RoleAnchorSync)
-	if _, _, err := f.svc.ConnectorCreate(both, ConnectorCreateInput{Name: "HTX Hai vai", CommuneCode: "30001", IdemKey: "both"}); !errors.Is(err, problem.Forbidden) {
-		t.Fatalf("token hai vai: %v", err)
-	}
+	_, _, err = f.svc.ConnectorCreate(both, ConnectorCreateInput{Name: "HTX Hai vai", CommuneCode: "30001", IdemKey: "both"})
+	wantCode(t, err, problem.Forbidden.Code, "token hai vai")
 	if _, err := f.svc.ConnectorClaim(ctx, a.AnchorID, ClaimInput{AccountRef: ids.New(), VerifiedMST: "1700329329", VerificationRef: "CV-329", IdemKey: "c"}); !errors.Is(err, problem.Forbidden) {
 		t.Fatalf("MKG nhận quyền: %v", err)
 	}
