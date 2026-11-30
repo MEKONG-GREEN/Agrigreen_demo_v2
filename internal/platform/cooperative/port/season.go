@@ -55,6 +55,16 @@ const (
 	EventCoopSeasonAreaChanged = "pf.cropcycle.coop_season_area.changed"
 )
 
+// Loại thông báo vụ/nhật ký (cột kind của pf_notify.notification). Hệ HTX đăng ký qua pf/notify (NDC-MKG-NOTIFY-REG).
+const (
+	// KindFarmLogPending: nông dân ghi nhật ký canh tác → quản lý HTX "nhật ký chờ duyệt" (HTX US-LOG-05; migration 000029).
+	KindFarmLogPending = "farm_log_pending"
+	// KindFarmLogReviewed: kết quả duyệt nhật ký → người ghi (HTX US-LOG-05 AC-3).
+	KindFarmLogReviewed = "farm_log_reviewed"
+	// KindSeasonOpened: nông dân tự mở vụ → quản lý HTX (HTX US-SEASON-01).
+	KindSeasonOpened = "season_opened"
+)
+
 // SeasonKey là mã vụ / năm của một vụ (Seasons.Codes — van thu gom pf/cropcycle gắn vụ cho bảng kê).
 type SeasonKey struct {
 	SeasonCode string

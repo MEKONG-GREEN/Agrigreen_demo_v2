@@ -54,6 +54,15 @@ const (
 	EventCollectionStatementReceived = "pf.cropcycle.collection_statement.received"
 )
 
+// Loại thông báo thu gom (cột kind của pf_notify.notification, migration 000041). Hệ MKG đăng ký qua pf/notify
+// (NDC-MKG-NOTIFY-REG).
+const (
+	// KindCollectionSchedule: MKG công bố / đổi lịch gom rơm của HTX → quản lý HTX (G3-2).
+	KindCollectionSchedule = "collection_schedule"
+	// KindCollectionStatement: MKG gửi bảng kê số cuộn (hoặc bản sửa) → quản lý HTX xác nhận / tranh chấp (G3-2).
+	KindCollectionStatement = "collection_statement"
+)
+
 // CollectionScheduleReceivedV1 là payload khi lịch gom của HTX mới có hoặc đổi
 // (revision mới trở thành hiện hành). Chỉ khung thời gian và trạng thái.
 //

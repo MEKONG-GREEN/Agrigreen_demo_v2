@@ -23,9 +23,6 @@ import (
 
 	accport "github.com/MEKONG-GREEN/Agrigreen_demo_v2/internal/platform/accounts/port"
 	contentport "github.com/MEKONG-GREEN/Agrigreen_demo_v2/internal/platform/content/port"
-	coopport "github.com/MEKONG-GREEN/Agrigreen_demo_v2/internal/platform/cooperative/port"
-	ccport "github.com/MEKONG-GREEN/Agrigreen_demo_v2/internal/platform/cropcycle/port"
-	mechport "github.com/MEKONG-GREEN/Agrigreen_demo_v2/internal/platform/mechanization/port"
 	meteringport "github.com/MEKONG-GREEN/Agrigreen_demo_v2/internal/platform/metering/port"
 	mrvport "github.com/MEKONG-GREEN/Agrigreen_demo_v2/internal/platform/mrv/port"
 	"github.com/MEKONG-GREEN/Agrigreen_demo_v2/internal/platform/notify/app"
@@ -209,15 +206,16 @@ type Consumer struct {
 func (m *Module) Consumers() []Consumer { return m.consumers.consumers(m.svc.HandleEvent) }
 
 // nativeConsumers declares only capability-owned subscriptions. Stable positions preserve the
-// assembled catalog order when an application registers its source-event groups.
+// assembled catalog order when an application registers its source-event groups; systems (HTX, MKG,
+// CGH) add their events to pf.notify.party, pf.notify.cropcycle and pf.notify.integration by
+// registration (NDC-MKG-NOTIFY-REG), so the core imports no system port.
 func (m *Module) nativeConsumers() []orderedConsumer {
 	ev := m.svc.HandleEvent
 	return []orderedConsumer{
 		{order: 2, consumer: Consumer{Name: port.ConsumerContent, Events: []string{contentport.EventAlertPublished, contentport.EventDocumentPublished}, Handler: ev}},
 		{order: 4, consumer: Consumer{Name: port.ConsumerSync, Events: []string{syncport.EventConflictOpened, syncport.EventDeviceRevoked}, Handler: ev}},
-		{order: 5, consumer: Consumer{Name: port.ConsumerParty, Events: []string{partyport.EventOrgDeactivated, coopport.EventHouseholdRegistered, coopport.EventHouseholdMembershipChanged}, Handler: ev}},
-		{order: 6, consumer: Consumer{Name: port.ConsumerCropCycle, Events: []string{coopport.EventFarmLogRecorded, coopport.EventFarmLogReviewed, coopport.EventSeasonOpened, ccport.EventCollectionScheduleReceived, ccport.EventCollectionStatementReceived}, Handler: ev}},
-		{order: 8, consumer: Consumer{Name: port.ConsumerIntegration, Events: []string{syncport.EventIntegrationDeadLettered, mechport.EventAreaFeedStale}, Handler: ev}},
+		{order: 5, consumer: Consumer{Name: port.ConsumerParty, Events: []string{partyport.EventOrgDeactivated}, Handler: ev}},
+		{order: 8, consumer: Consumer{Name: port.ConsumerIntegration, Events: []string{syncport.EventIntegrationDeadLettered}, Handler: ev}},
 		{order: 9, consumer: Consumer{Name: port.ConsumerMRV, Events: []string{mrvport.EventAlertRaised}, Handler: ev}},
 		{order: 11, consumer: Consumer{Name: port.ConsumerEgressAnomaly, Events: []string{meteringport.EventEgressAnomaly}, Handler: ev}},
 		{order: 14, consumer: Consumer{Name: port.ConsumerAccounts, Events: []string{accport.EventUserDormantWarning}, Handler: ev}},

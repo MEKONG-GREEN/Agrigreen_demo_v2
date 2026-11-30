@@ -18,6 +18,9 @@ var knownContractGap = []string{
 	"cnts_alert", "cnts_alert_assigned", "cnts_alert_overdue", "cnts_duty_changed", "cnts_form_reminder",
 	"report_adjustment_requested", "report_period_reopened", "report_reminder", "report_task_assigned", "report_task_due",
 	"work_schedule_due", "work_schedule_reviewed", "work_schedule_submitted",
+	// NDC-MKG-NOTIFY-REG (#327): loại thu gom MKG có từ G3-2, trước là loại gốc của pf/notify (không qua kiểm này); nay hệ
+	// MKG đăng ký nên lộ khoảng trống cũ của hợp đồng — không phải loại mới.
+	"collection_schedule", "collection_statement",
 }
 
 func notificationKindEnum(t *testing.T) []string {

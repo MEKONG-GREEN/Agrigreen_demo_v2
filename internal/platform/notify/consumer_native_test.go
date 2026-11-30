@@ -9,7 +9,7 @@ import (
 )
 
 func TestConsumersRequireOwnerRegistration(t *testing.T) {
-	want := []string{port.ConsumerContent, port.ConsumerSync, port.ConsumerParty, port.ConsumerCropCycle,
+	want := []string{port.ConsumerContent, port.ConsumerSync, port.ConsumerParty,
 		port.ConsumerIntegration, port.ConsumerMRV, port.ConsumerEgressAnomaly, port.ConsumerAccounts, port.ConsumerPush, port.ConsumerEmail}
 	for _, tc := range []struct {
 		name string

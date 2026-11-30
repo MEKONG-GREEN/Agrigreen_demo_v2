@@ -33,7 +33,7 @@ func TestHouseholdEventsNotifyCommuneOfficerKNUSHTX05(t *testing.T) {
 	}
 	reg(ward1, coopport.HouseholdSourceHTXApp)
 	in := off.inbox()
-	if len(in) != 1 || in[0]["kind"] != port.KindHouseholdRegistered || in[0]["deep_link"] != "/households/"+hh.String() || in[0]["topic"] != false {
+	if len(in) != 1 || in[0]["kind"] != coopport.KindHouseholdRegistered || in[0]["deep_link"] != "/households/"+hh.String() || in[0]["topic"] != false {
 		t.Fatalf("cán bộ xã: %v", in)
 	}
 	if len(prov.inbox()) != 0 || len(other.inbox()) != 0 {
@@ -47,7 +47,7 @@ func TestHouseholdEventsNotifyCommuneOfficerKNUSHTX05(t *testing.T) {
 	f.process(port.ConsumerParty, f.event(f.tenant, coopport.EventHouseholdMembershipChanged, coopport.HouseholdMembershipChangedV1{
 		HouseholdRef: hh, CommuneCode: ward2, PrevCooperativeRef: &coop, Change: coopport.MembershipLeft, EffectiveDate: "2026-09-29",
 		ActorRef: ids.New(), EventTime: f.clk.Now().Format(time.RFC3339)}))
-	if in := other.inbox(); len(in) != 1 || in[0]["kind"] != port.KindHouseholdMembershipChanged || !strings.Contains(in[0]["title"].(string), "rời HTX") {
+	if in := other.inbox(); len(in) != 1 || in[0]["kind"] != coopport.KindHouseholdMembershipChanged || !strings.Contains(in[0]["title"].(string), "rời HTX") {
 		t.Fatalf("chủ đề xã: %v", in)
 	}
 }

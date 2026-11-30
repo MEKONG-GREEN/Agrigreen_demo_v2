@@ -6,6 +6,9 @@ import (
 	"github.com/MEKONG-GREEN/Agrigreen_demo_v2/internal/kn/extension"
 	extport "github.com/MEKONG-GREEN/Agrigreen_demo_v2/internal/kn/extension/port"
 	"github.com/MEKONG-GREEN/Agrigreen_demo_v2/internal/kn/price"
+	"github.com/MEKONG-GREEN/Agrigreen_demo_v2/internal/platform/cooperative"
+	"github.com/MEKONG-GREEN/Agrigreen_demo_v2/internal/platform/cropcycle"
+	"github.com/MEKONG-GREEN/Agrigreen_demo_v2/internal/platform/mechanization"
 	"github.com/MEKONG-GREEN/Agrigreen_demo_v2/internal/platform/notify"
 	port "github.com/MEKONG-GREEN/Agrigreen_demo_v2/internal/platform/notify/port"
 	partyport "github.com/MEKONG-GREEN/Agrigreen_demo_v2/internal/platform/party/port"
@@ -39,7 +42,7 @@ func TestRegisteredKindVocabularyPersistsAndUnknownRollsBack(t *testing.T) {
 		t.Fatal("missing kind vocabulary")
 	}
 	selected := ""
-	f.mod = notify.New(f.appDB, f.clk, notify.Deps{Scope: f.scope, Kinds: []port.KindRegistration{extension.NotificationKinds(), price.NotificationKinds()}, Consumers: []port.ConsumerRegistration{kindFixtureConsumer()}, Renderers: []port.EventRendererRegistration{{Events: []string{"fixture.kind.created"}, Render: func(string, json.RawMessage, time.Time) ([]port.NotificationDraft, error) {
+	f.mod = notify.New(f.appDB, f.clk, notify.Deps{Scope: f.scope, Kinds: []port.KindRegistration{extension.NotificationKinds(), price.NotificationKinds(), cooperative.NotificationKinds(), cropcycle.NotificationKinds(), mechanization.NotificationKinds()}, Consumers: []port.ConsumerRegistration{kindFixtureConsumer()}, Renderers: []port.EventRendererRegistration{{Events: []string{"fixture.kind.created"}, Render: func(string, json.RawMessage, time.Time) ([]port.NotificationDraft, error) {
 		return []port.NotificationDraft{{RecipientRef: &actor.actor, Kind: selected, Title: "Fixture", DeepLink: "/fixture", CreatedAt: f.clk.Now()}}, nil
 	}}}})
 	for _, kind := range old.Kinds {
