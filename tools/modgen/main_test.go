@@ -112,6 +112,24 @@ func TestClassify(t *testing.T) {
 	}
 }
 
+// TestClassifyContractEvents (#326): kiểu/hằng sinh ở contracts/events → consumes, không depends; sự kiện module tự
+// phát (//ag:event của module) không vào consumes.
+func TestClassifyContractEvents(t *testing.T) {
+	idx := map[string]*portPkg{modulePath + "/" + contractEvents: {
+		class: map[string]symClass{"GeoPlotCreatedV1": symEvent, "EventGeoPlotCreated": symConst, "MechanizationBalanceComputedV1": symEvent},
+		events: map[string][]string{
+			"GeoPlotCreatedV1": {"pf.geo.plot.created/v1"}, "EventGeoPlotCreated": {"pf.geo.plot.created/v1"},
+			"MechanizationBalanceComputedV1": {"pf.mechanization.balance.computed/v1"},
+		},
+	}}
+	s := &scan{opaque: map[string]bool{}, directives: map[string][]string{"event": {"pf.mechanization.balance.computed/v1"}},
+		contractUses: map[string]bool{"GeoPlotCreatedV1": true, "EventGeoPlotCreated": true, "MechanizationBalanceComputedV1": true}}
+	s.classify(idx)
+	if len(s.deps) != 0 || len(s.consumes) != 1 || s.consumes[0] != "pf.geo.plot.created/v1" {
+		t.Fatalf("contracts/events → consumes, trừ sự kiện tự phát: deps=%v consumes=%v", s.deps, s.consumes)
+	}
+}
+
 func TestModuleOf(t *testing.T) {
 	cases := map[string]string{
 		modulePath + "/internal/platform/party/port":        "pf/party",

@@ -8,7 +8,6 @@ import (
 	"github.com/google/uuid"
 
 	accountsport "github.com/MEKONG-GREEN/Agrigreen_demo_v2/internal/platform/accounts/port"
-	ccport "github.com/MEKONG-GREEN/Agrigreen_demo_v2/internal/platform/cropcycle/port"
 	"github.com/MEKONG-GREEN/Agrigreen_demo_v2/internal/platform/reports/domain"
 	"github.com/MEKONG-GREEN/Agrigreen_demo_v2/internal/platform/reports/store"
 	"github.com/MEKONG-GREEN/Agrigreen_demo_v2/internal/shared/authz"
@@ -23,7 +22,7 @@ var ErrRecipientNotInCoop = problem.New(http.StatusUnprocessableEntity, "reports
 // coopManager: lịch trên Application API chỉ dành cho quản lý HTX thuần (coopOnly) có
 // org_ref — cán bộ KN, Admin CGH, quản trị dùng Admin API (MFA).
 func (s *Service) coopManager(ctx context.Context) (authz.Principal, error) {
-	p, err := authz.Require(ctx, ccport.RoleCoopManager)
+	p, err := authz.Require(ctx, authz.RoleCoopManager)
 	if err != nil {
 		return p, err
 	}

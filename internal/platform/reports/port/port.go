@@ -9,7 +9,7 @@ import (
 )
 
 // Vai của module (tên vai trong Keycloak). Vai xuất theo nguồn dữ liệu dùng lại
-// vai của module nguồn (extension/port, mechanization/port).
+// vai của module nguồn (extension/port); vai HTX, CGH lấy ở internal/shared/authz (#326).
 const (
 	// RoleReportsAdmin quản lý mẫu biểu (CGH FN-10 BR-03: chỉ Admin quản lý mẫu báo cáo). Admin danh mục
 	// (masterdata_admin) và platform_admin cũng được quản lý mẫu.

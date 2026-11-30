@@ -6,7 +6,8 @@
 //     Phụ thuộc mới nhận ràng buộc mặc định ">=MAJOR.MINOR <MAJOR+1" theo phiên bản
 //     hiện có của module được phụ thuộc; ràng buộc đã sửa tay được giữ.
 //   - consumes.events: sự kiện của module khác mà mã nhắc tới (kiểu payload //ag:event,
-//     //ag:internal-event, hoặc hằng Event* mang tên sự kiện). Import chỉ dùng hợp đồng dữ liệu
+//     //ag:internal-event, hoặc hằng Event* mang tên sự kiện — qua port của module phát hoặc qua gói kiểu sinh
+//     contracts/events, trừ sự kiện module tự phát). Import chỉ dùng hợp đồng dữ liệu
 //     — kiểu sự kiện và hằng (tên sự kiện, giá trị liệt kê của payload, tên vai) — không tạo
 //     depends: không có lời gọi nào đi qua nó, nên không thuộc đồ thị R-MOD-05 (§7.1 tách
 //     consumes khỏi depends).
@@ -415,6 +416,8 @@ type scan struct {
 	// uses: module khác → gói import → định danh dùng qua gói đó; opaque: module import kiểu _ hoặc .
 	uses   map[string]map[string]map[string]bool
 	opaque map[string]bool
+	// contractUses: định danh dùng qua gói contracts/events.
+	contractUses map[string]bool
 }
 
 // symClass là lớp của một định danh cấp gói trong port của module.
@@ -432,14 +435,22 @@ type portPkg struct {
 	events map[string][]string
 }
 
-// indexPorts lập chỉ mục mọi gói port/ (vault: client/) của các module, theo đường dẫn import.
+// contractEvents là gói kiểu sự kiện sinh từ contracts/events (tools/eventgen, #326): không thuộc module nào, chỉ
+// chứa hợp đồng dữ liệu; dùng kiểu/hằng của nó → consumes.events như dùng qua port của module phát.
+const contractEvents = "contracts/events"
+
+// indexPorts lập chỉ mục mọi gói port/ (vault: client/) của các module và gói contracts/events, theo đường dẫn import.
 func indexPorts(root string, dirs []string) (map[string]*portPkg, error) {
 	out := map[string]*portPkg{}
+	pds := make([]string, 0, len(dirs)+1)
 	for _, d := range dirs {
 		pd := d + "/port"
 		if strings.HasPrefix(d, "internal/vault/") {
 			pd = d + "/client"
 		}
+		pds = append(pds, pd)
+	}
+	for _, pd := range append(pds, contractEvents) {
 		base := filepath.Join(root, filepath.FromSlash(pd))
 		if _, err := os.Stat(base); errors.Is(err, fs.ErrNotExist) {
 			continue
@@ -569,6 +580,16 @@ func (s *scan) classify(idx map[string]*portPkg) {
 	for dep := range s.opaque {
 		deps[dep] = true
 	}
+	// Kiểu/hằng sinh từ contracts/events: sự kiện module tự phát không phải consumes.
+	if pk := idx[modulePath+"/"+contractEvents]; pk != nil {
+		for sym := range s.contractUses {
+			for _, e := range pk.events[sym] {
+				if !slices.Contains(s.directives["event"], e) && !slices.Contains(s.directives["internal-event"], e) {
+					events[e] = true
+				}
+			}
+		}
+	}
 	s.deps = keys(deps)
 	s.consumes = keys(events)
 }
@@ -584,7 +605,7 @@ func publications(directives map[string][]string) []string {
 
 func scanModule(root, dir string) (*scan, error) {
 	s := &scan{name: modreg.NameForDir(dir), directives: map[string][]string{}, literals: map[string]bool{},
-		uses: map[string]map[string]map[string]bool{}, opaque: map[string]bool{}}
+		uses: map[string]map[string]map[string]bool{}, opaque: map[string]bool{}, contractUses: map[string]bool{}}
 	portDir := dir + "/port"
 	if strings.HasPrefix(dir, "internal/vault/") {
 		portDir = dir + "/client"
@@ -618,13 +639,24 @@ func scanModule(root, dir string) (*scan, error) {
 		}
 		for _, imp := range f.Imports {
 			ip, _ := strconv.Unquote(imp.Path.Value)
-			dep := moduleOf(ip)
-			if dep == "" || strings.HasPrefix(ip+"/", selfPrefix) {
-				continue
-			}
 			alias := path.Base(ip)
 			if imp.Name != nil {
 				alias = imp.Name.Name
+			}
+			if ip == modulePath+"/"+contractEvents {
+				ast.Inspect(f, func(n ast.Node) bool {
+					if se, ok := n.(*ast.SelectorExpr); ok {
+						if id, ok := se.X.(*ast.Ident); ok && id.Name == alias && id.Obj == nil {
+							s.contractUses[se.Sel.Name] = true
+						}
+					}
+					return true
+				})
+				continue
+			}
+			dep := moduleOf(ip)
+			if dep == "" || strings.HasPrefix(ip+"/", selfPrefix) {
+				continue
 			}
 			if alias == "_" || alias == "." {
 				s.opaque[dep] = true
