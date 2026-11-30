@@ -234,6 +234,25 @@ func TestLegacyPublishedReaderAccessContract(t *testing.T) {
 	}
 	additions.Access = append(additions.Access, ndc.Access...)
 	additions.Memberships = append(additions.Memberships, ndc.Memberships...)
+	// NDC-CORE-DECOUPLE (#322): view lõi pf_geo_pub.v1_plot_event, v1_plot_boundary (bám OID bảng pf_coop từ W3.3) chuyển
+	// nguyên sang pf_cooperative_pub, thêm pf_cooperative_pub.v1_boundary_geometry — vai đã là thành viên r_cooperative_pub
+	// đọc được; r_agg, r_metrics thôi đọc hai view cũ dưới tên pf_geo_pub. Không đổi vai hay membership.
+	moveRaw, err := os.ReadFile("../tests/golden/ndc322-plot-ledger-access-moves.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var move struct {
+		snapshot
+		Removed []access
+	}
+	if err := json.Unmarshal(moveRaw, &move); err != nil {
+		t.Fatal(err)
+	}
+	if len(move.Roles) != 0 || len(move.Memberships) != 0 || len(move.Removed) != 4 {
+		t.Fatal("#322 moves view access only")
+	}
+	additions.Access = append(additions.Access, move.Access...)
+	want.Access = slices.DeleteFunc(want.Access, func(a access) bool { return slices.Contains(move.Removed, a) })
 	// #184 adds a new dormant capability role, not a change to any frozen OLD role.
 	// Keep its flags exact and leave Access/Memberships empty: any inherited or
 	// direct published-view grant to r_guestlink must still fail this snapshot.

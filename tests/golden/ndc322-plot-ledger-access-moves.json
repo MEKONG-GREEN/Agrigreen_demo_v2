@@ -1,0 +1,72 @@
+{
+  "Roles": [],
+  "Access": [
+    {
+      "Reader": "r_agg",
+      "View": "pf_cooperative_pub.v1_boundary_geometry"
+    },
+    {
+      "Reader": "r_agg",
+      "View": "pf_cooperative_pub.v1_plot_boundary"
+    },
+    {
+      "Reader": "r_agg",
+      "View": "pf_cooperative_pub.v1_plot_event"
+    },
+    {
+      "Reader": "r_cooperative",
+      "View": "pf_cooperative_pub.v1_boundary_geometry"
+    },
+    {
+      "Reader": "r_cooperative",
+      "View": "pf_cooperative_pub.v1_plot_boundary"
+    },
+    {
+      "Reader": "r_cooperative",
+      "View": "pf_cooperative_pub.v1_plot_event"
+    },
+    {
+      "Reader": "r_extension",
+      "View": "pf_cooperative_pub.v1_boundary_geometry"
+    },
+    {
+      "Reader": "r_extension",
+      "View": "pf_cooperative_pub.v1_plot_boundary"
+    },
+    {
+      "Reader": "r_extension",
+      "View": "pf_cooperative_pub.v1_plot_event"
+    },
+    {
+      "Reader": "r_metrics",
+      "View": "pf_cooperative_pub.v1_boundary_geometry"
+    },
+    {
+      "Reader": "r_metrics",
+      "View": "pf_cooperative_pub.v1_plot_boundary"
+    },
+    {
+      "Reader": "r_metrics",
+      "View": "pf_cooperative_pub.v1_plot_event"
+    }
+  ],
+  "Memberships": [],
+  "Removed": [
+    {
+      "Reader": "r_agg",
+      "View": "pf_geo_pub.v1_plot_boundary"
+    },
+    {
+      "Reader": "r_agg",
+      "View": "pf_geo_pub.v1_plot_event"
+    },
+    {
+      "Reader": "r_metrics",
+      "View": "pf_geo_pub.v1_plot_boundary"
+    },
+    {
+      "Reader": "r_metrics",
+      "View": "pf_geo_pub.v1_plot_event"
+    }
+  ]
+}
