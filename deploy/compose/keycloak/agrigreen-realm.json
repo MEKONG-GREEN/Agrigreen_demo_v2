@@ -139,6 +139,7 @@
       { "name": "htx_anchor_sync", "description": "Tài khoản dịch vụ hệ HTX (client credentials, #316; realm htx và client ở #323): chỉ tra neo HTX theo MST và nhận quyền ở /v1/connector/htx-anchors; mọi lời gọi ghi vết kiểm toán (ADR-0061)" },
       { "name": "kn_grant_reader", "description": "Tài khoản dịch vụ bộ nối App KN (client agrigreen-kn-connector, ADR-0061): đọc cấp quyền chia sẻ KN nhận và trường được chia sẻ. Không đề xuất, duyệt, thu hồi" },
       { "name": "kn_plot_import", "description": "Tài khoản dịch vụ bộ nối App KN (client agrigreen-kn-connector, ADR-0061): nhập thửa HTX vừa nhận quyền vào pf/geo (một lần, có đối soát). Không sửa thửa khác" },
+      { "name": "htx_plot_import", "description": "Tài khoản dịch vụ hệ HTX (client credentials, #319; realm htx và client ở #323): chỉ đẩy thửa HTX được phép chia sẻ vào lớp hình học dùng chung pf/geo ở /v1/connector/geo/plot-imports; mọi lời gọi ghi biên bản đối soát (ADR-0061)" },
       { "name": "login_totp_required", "description": "D24 (CEO 13/10/2026): vai ĐÁNH DẤU, không cấp trực tiếp — vai cán bộ KN và vai quản trị bắt MFA là vai tổng hợp chứa vai này; luồng \"agrigreen browser\" bắt TOTP, tự mở đăng ký ở lần đầu (accounts/port.LoginTOTPRoles)" },
       { "name": "offline_access", "description": "Refresh token ngoại tuyến (app hiện trường, tối đa 72 giờ không trực tuyến — mục 15)" },
       { "name": "default-roles-agrigreen", "description": "Vai mặc định của realm — KHÔNG gồm vai nghiệp vụ nào", "composite": true, "composites": { "realm": ["offline_access"] } }

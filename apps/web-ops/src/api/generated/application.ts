@@ -4848,6 +4848,32 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/connector/geo/plot-imports": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Tài khoản dịch vụ App KN hoặc App HTX (kn_plot_import | htx_plot_import, #319): nhập thửa vào lớp hình học dùng chung
+         * @description ADR-0061 mục 3 (bổ sung 30/11): lớp hình học dùng chung của lõi pf/geo. Nguồn theo vai (kn_plot_import → kn,
+         *     htx_plot_import → htx). Chỉ nhận cho neo HTX đã nhận quyền: neo lạ → 404 geo.anchor_not_found, chưa nhận quyền →
+         *     409 geo.anchor_not_claimed. Idempotent theo (nguồn, source_ref): nhập lại cùng neo, cùng hình → status replayed,
+         *     không tạo dòng; khác hình hoặc neo → từ chối source_ref_conflict. Thửa lỗi bị từ chối kèm lý do (invalid_source_ref,
+         *     duplicate_in_batch, invalid_area, invalid_geometry, source_ref_conflict), các thửa còn lại vẫn nhập.
+         *     received = accepted + replayed + rejected (số thửa và tổng diện tích khai báo). Mọi lời gọi ghi biên bản
+         *     pf_geo.shared_plot_import; không ghi được → 503 geo.plot_import_audit_unavailable.
+         */
+        post: operations["connectorImportSharedPlots"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/connector/htx-anchors": {
         parameters: {
             query?: never;
@@ -17391,6 +17417,50 @@ export interface components {
             claimed_at: string | null;
             /** Format: date-time */
             created_at: string;
+        };
+        /** @description Biên bản đối soát một lời gọi nhập thửa vào lớp hình học dùng chung (#319) */
+        SharedPlotImportReport: {
+            /** Format: uuid */
+            import_id: string;
+            /** @enum {string} */
+            source: "kn" | "htx";
+            /** Format: uuid */
+            anchor_id: string;
+            /**
+             * Format: uuid
+             * @description Nút HTX hiện hành của neo — thửa gắn vào Nút này
+             */
+            org_ref: string;
+            received: components["schemas"]["SharedPlotTally"];
+            accepted: components["schemas"]["SharedPlotTally"] & {
+                /** @description Tổng diện tích trắc địa tính trong DB của thửa nhập mới (ha) */
+                geom_area_ha: string;
+            };
+            replayed: components["schemas"]["SharedPlotTally"];
+            rejected: components["schemas"]["SharedPlotTally"];
+            plots: {
+                source_ref: string;
+                /**
+                 * Format: uuid
+                 * @description Mã thửa ở lớp dùng chung — hệ nguồn giữ làm tham chiếu
+                 */
+                plot_id: string;
+                /** @enum {string} */
+                status: "accepted" | "replayed";
+                /** @description Diện tích trắc địa đã lưu (ha) */
+                area_ha: string;
+            }[];
+            rejections: {
+                source_ref: string;
+                /** @enum {string} */
+                reason: "invalid_source_ref" | "duplicate_in_batch" | "invalid_area" | "invalid_geometry" | "source_ref_conflict";
+                detail: string;
+            }[];
+        };
+        SharedPlotTally: {
+            count: number;
+            /** @description Tổng diện tích khai báo (ha), 4 chữ số lẻ */
+            area_ha: string;
         };
         PartnerSeasonDates: {
             /** Format: uuid */
@@ -36694,6 +36764,55 @@ export interface operations {
                 };
             };
             403: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    connectorImportSharedPlots: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /**
+                     * Format: uuid
+                     * @description Neo HTX đã nhận quyền (sổ định danh lõi)
+                     */
+                    anchor_id: string;
+                    plots: {
+                        /** @description Mã thửa ở hệ nguồn */
+                        source_ref: string;
+                        /** @description GeoJSON Polygon hoặc MultiPolygon, WGS84 (EPSG:4326), tối thiểu 3 đỉnh */
+                        geometry: Record<string, never>;
+                        /** @description Diện tích hệ nguồn khai (ha), 0 < x ≤ 1000 */
+                        area_ha: string;
+                    }[];
+                };
+            };
+        };
+        responses: {
+            /** @description Biên bản đối soát */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SharedPlotImportReport"];
+                };
+            };
+            /** @description idempotency_key_required */
+            400: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            /** @description geo.anchor_not_found */
+            404: components["responses"]["Problem"];
+            /** @description geo.anchor_not_claimed */
+            409: components["responses"]["Problem"];
             422: components["responses"]["Problem"];
             503: components["responses"]["Problem"];
         };

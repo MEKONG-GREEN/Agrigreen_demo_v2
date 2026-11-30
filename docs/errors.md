@@ -366,6 +366,9 @@ Việc mô phỏng hỏng ghi `error_code` trên việc: mã `simulation.*` (l�
 | 422 | `geo.format_invalid` | pf/geo: tệp nhập không đọc được, không có đối tượng, hoặc quá 200 đối tượng; Shapefile: không phải gói .zip, thiếu .shp/.dbf, nhiều lớp, số bản ghi .dbf khác .shp |
 | 422 | `geo.format_unsupported` | pf/geo: không nhận ra định dạng tệp — hỗ trợ GeoJSON, KML, Shapefile (.zip) |
 | 503 | `geo.dependency_unavailable` | pf/geo: chưa nối hoặc không gọi được pf/party (phạm vi), pf/masterdata (đơn vị hành chính, tham số); vai `farmer` đọc `GET /v1/geo/gps-fixes` khi chưa nối liên kết tài khoản ↔ nông hộ (pf/accounts) |
+| 404 | `geo.anchor_not_found` | pf/geo #319: `POST /v1/connector/geo/plot-imports` — neo HTX không có trong sổ định danh lõi (tenant của token); lời gọi vẫn ghi biên bản `pf_geo.shared_plot_import` |
+| 409 | `geo.anchor_not_claimed` | pf/geo #319: neo HTX chưa nhận quyền — chưa được chuyển thửa vào lớp hình học dùng chung (ADR-0061 mục 3); lời gọi vẫn ghi biên bản |
+| 503 | `geo.plot_import_audit_unavailable` | pf/geo #319: không ghi được biên bản nhập thửa — không trả kết quả, không nhập thửa nào |
 | 404 | `geo.cooperative_boundary_not_found` | pf/geo G2: HTX chưa có ranh giới, hoặc ranh giới nằm ngoài phạm vi đọc (xã; quản lý HTX: HTX khác) — không lộ sự tồn tại |
 | 409 | `geo.cooperative_boundary_exists` | pf/geo G2: HTX đã có ranh giới — sửa bằng `POST /v1/geo/cooperative-boundaries/{ref}/versions` (kèm `supersedes_id`, `correction_reason`); problem có `current_boundary_id`, `current_version`, `status` (GIS US-BND-02/03) |
 | 404 | `geo.facility_not_found` | pf/geo G2: không có kho/Hub/nhà máy của tenant với ref/mã này |

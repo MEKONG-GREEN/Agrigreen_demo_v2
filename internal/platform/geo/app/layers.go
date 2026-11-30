@@ -22,6 +22,9 @@ const (
 	LayerPlots        = "plots"
 	LayerFacilities   = "facilities"
 	LayerRoads        = "roads"
+	// LayerSharedPlots: lớp hình học dùng chung của lõi (#319) — thửa các hệ đẩy xuống; chỉ khi yêu cầu, cùng ngưỡng zoom
+	// với lớp thửa.
+	LayerSharedPlots = "shared_plots"
 )
 
 // LayersInput là truy vấn lớp.
@@ -41,6 +44,7 @@ type LayersOut struct {
 	PlotMinZoom  int
 	Facilities   *FacilityPage
 	Roads        *RoadPage
+	SharedPlots  *SharedPlotPage
 }
 
 func (in BBoxInput) mapQuery(mapConsumer bool) port.MapLayerQuery {
@@ -64,9 +68,9 @@ func (s *Service) Layers(ctx context.Context, in LayersInput) (LayersOut, error)
 	}
 	for k := range in.Layers {
 		switch k {
-		case LayerCooperatives, LayerPlots, LayerFacilities, LayerRoads:
+		case LayerCooperatives, LayerPlots, LayerFacilities, LayerRoads, LayerSharedPlots:
 		default:
-			return LayersOut{}, problem.Validation.WithField("layers", "chỉ nhận cooperatives, plots, facilities, roads")
+			return LayersOut{}, problem.Validation.WithField("layers", "chỉ nhận cooperatives, plots, facilities, roads, shared_plots")
 		}
 	}
 	if err := validBBox(store.BBox{MinLon: in.MinLon, MinLat: in.MinLat, MaxLon: in.MaxLon, MaxLat: in.MaxLat}); err != nil {
@@ -97,6 +101,13 @@ func (s *Service) Layers(ctx context.Context, in LayersInput) (LayersOut, error)
 		} else {
 			out.PlotsNotice = "Polygon lô/thửa chỉ hiển thị từ mức zoom cận cảnh (≥ " + strconv.Itoa(out.PlotMinZoom) + ")."
 		}
+	}
+	if in.Layers[LayerSharedPlots] && in.Zoom >= out.PlotMinZoom {
+		pg, err := s.sharedPlotLayer(ctx, a, in.BBoxInput)
+		if err != nil {
+			return LayersOut{}, err
+		}
+		out.SharedPlots = &pg
 	}
 	if in.Layers[LayerFacilities] {
 		pg, err := s.facilityLayer(ctx, a, FacilityListInput{BBoxInput: in.BBoxInput})
