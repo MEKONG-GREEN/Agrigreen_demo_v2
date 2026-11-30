@@ -4,7 +4,7 @@
   "owner": "pf/cooperative",
   "status": "published",
   "package": "NDC-SHARE-FIELD-SCOPE (#317)",
-  "migration": "pf 20261129180001",
+  "migration": "pf 20261130130001",
   "consumers": [
     "pf/party: GET /v1/shared/htx-profiles, only after share_grant htx_profile check (r_party via r_cooperative_pub)"
   ],
