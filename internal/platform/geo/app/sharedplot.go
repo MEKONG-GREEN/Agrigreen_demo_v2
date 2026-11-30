@@ -41,8 +41,8 @@ var (
 
 // Nguồn thửa (hệ đẩy xuống).
 const (
-	SourceKN  = "kn"
-	SourceHTX = "htx"
+	SourceExtension = "kn"
+	SourceHTX       = "htx"
 )
 
 // Lý do từ chối một thửa.
@@ -62,7 +62,7 @@ var (
 	// diện tích khai báo: thập phân thường, tối đa 4 chữ số phần nguyên và 4 chữ số lẻ — kiểm TRƯỚC khi parse.
 	areaRe     = regexp.MustCompile(`^[0-9]{1,4}(\.[0-9]{1,4})?$`)
 	outcomeRe  = regexp.MustCompile(`^[a-z][a-z0-9_.]{1,99}$`)
-	importRole = []string{port.RoleKNPlotImport, port.RoleHTXPlotImport}
+	importRole = []string{port.RoleExtensionPlotImport, port.RoleHTXPlotImport}
 )
 
 // SharedPlotInput là một thửa hệ nguồn gửi.
@@ -126,8 +126,8 @@ type candidate struct {
 }
 
 func sourceOf(p authz.Principal) string {
-	if p.Has(port.RoleKNPlotImport) {
-		return SourceKN
+	if p.Has(port.RoleExtensionPlotImport) {
+		return SourceExtension
 	}
 	return SourceHTX
 }
