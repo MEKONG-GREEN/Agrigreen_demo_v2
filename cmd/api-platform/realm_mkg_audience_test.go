@@ -119,7 +119,7 @@ func TestMKGRealmAudience_NDC333(t *testing.T) {
 // token client lõi thì ngược lại. Hai API dùng đúng bộ kiểm token như cmd/api-platform và cmd/api-internal.
 func TestMKGTokenRejectedByPlatform_NDC333(t *testing.T) {
 	iss := authztest.New(t)
-	platform := httpx.AuthenticateRealms(iss.Verifier()) // api-platform: AG_OIDC_AUDIENCE=agrigreen-api
+	platform := httpx.AuthenticateRealms(iss.Verifier()) // api-platform: audience lõi agrigreen-api
 	internal := httpx.Authenticate(iss.VerifierForAudience(mkgAudience))
 	engine := func(auth gin.HandlerFunc) *gin.Engine {
 		r := httpx.NewEngine(telemetry.NewLogger("test", io.Discard), 1<<20)
