@@ -24,7 +24,7 @@
 | `migrate-bootstrap`, `migrate-up` | chạy một lần: tạo vai/database, áp migration | — |
 | `rabbitmq` | outbox → consumer | 5672, console 15672 |
 | `valkey` | cache (không phải nguồn sự thật) | 6379 |
-| `keycloak` | realm `agrigreen` (nhập từ `deploy/compose/keycloak/agrigreen-realm.json`) và realm quản trị riêng `agrigreen-kn-admin` (D25, `agrigreen-kn-admin-realm.json`) | 8180 |
+| `keycloak` | realm `agrigreen` (nhập từ `deploy/compose/keycloak/agrigreen-realm.json`) realm quản trị riêng `agrigreen-kn-admin` (D25, `agrigreen-kn-admin-realm.json`) và realm người dùng App KN `kn` (ADR-0061, `kn-realm.json`; client `agrigreen-access` của Access APP_KN) | 8180 |
 | `seaweedfs`, `s3-init` | kho S3 (SeaweedFS — MinIO đã ngừng phát hành image công khai); `s3-init` tạo bucket, thử bật versioning; tài khoản ứng dụng `agrigreen-app` chỉ Read/Write/List trên bucket | 9000 |
 | `otel-collector` | nhận OTLP, in ra log (exporter `debug`) | 4317, 4318 |
 | `identity-vault` | kho định danh (bề mặt Internal) | 8090 |
