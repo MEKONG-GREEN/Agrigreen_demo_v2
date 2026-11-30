@@ -737,7 +737,8 @@ jobs:
           test "$(get "htx/users/$said/role-mappings" | jq '.clientMappings // {} | length')" = 0
           got=$(get "htx/users/$said/role-mappings/realm/composite" | jq -r '[.[].name] | sort | join(",")')
           echo "vai hiệu lực của tài khoản dịch vụ HTX: $got"
-          test "$got" = "default-roles-htx,htx_anchor_sync,htx_plot_import,offline_access"
+          # Realm import không gán vai mặc định cho service account khai sẵn (như #320): bỏ vai mặc định nếu có.
+          test "$(echo ",$got," | sed -e 's/,default-roles-htx,/,/' -e 's/,offline_access,/,/' -e 's/^,//' -e 's/,$//')" = "htx_anchor_sync,htx_plot_import"
           tid=$(cat /proc/sys/kernel/random/uuid)
           echo "$sa" | jq --arg t "$tid" '.attributes = ((.attributes // {}) + {tenant_id: [$t]})' |
             curl -fsS -X PUT -H "Authorization: Bearer $(admtok)" -H 'Content-Type: application/json' -d @- "$kc/admin/realms/htx/users/$said"
