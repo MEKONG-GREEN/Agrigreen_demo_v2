@@ -59,6 +59,12 @@ provides:
   data_products: []
 consumes:
   events: []
+  publications:
+    - pf_cooperative_pub.confirmations/v1
+    - pf_cooperative_pub.plots/v1
+    - pf_cooperative_pub.shared_open_seasons/v1
+    - pf_cooperative_pub.shared_plot_totals/v1
+    - pf_cooperative_pub.shared_profiles/v1
 permissions: [coop_manager, farmer, plot_editor, plot_viewer, sop_admin]
 shares: [diary_entry, household, plot, season]
 owns_schema: [pf_coop, pf_cooperative_pub]

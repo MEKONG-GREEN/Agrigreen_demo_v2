@@ -4,63 +4,84 @@ import (
 	"context"
 	"net/http"
 	"slices"
+	"sync"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/shopspring/decimal"
 
 	"github.com/MEKONG-GREEN/Agrigreen_demo_v2/internal/platform/party/port"
 	"github.com/MEKONG-GREEN/Agrigreen_demo_v2/internal/shared/authz"
 	"github.com/MEKONG-GREEN/Agrigreen_demo_v2/internal/shared/ids"
-	"github.com/MEKONG-GREEN/Agrigreen_demo_v2/migrations"
+	"github.com/MEKONG-GREEN/Agrigreen_demo_v2/internal/shared/tenant"
 )
 
-// seedHTXData ghi dữ liệu nguồn của hệ HTX (bảng pf_coop, vai admin — như HTX tự nhập) cho tenant bên cấp: hồ sơ,
-// xã viên, thửa, vụ mở, neo đã nhận quyền của coop1; một thửa của coop2. Lõi chỉ đọc qua view pf_cooperative_pub.
-func (f *fixture) seedHTXData(coop1, coop2, anchor uuid.UUID, claimed time.Time) {
-	f.t.Helper()
-	admin := f.env.AdminPool(f.t, migrations.PF)
-	tid, actor := f.tenant, ids.New()
-	exec := func(q string, args ...any) {
-		f.t.Helper()
-		if _, err := admin.Exec(context.Background(), q, args...); err != nil {
-			f.t.Fatalf("seed HTX: %v", err)
+// fakeSharedHTX là hệ HTX giả (port.SharedHTXData): dữ liệu cố định theo Nút, ghi lại tenant của context và nhóm lõi
+// xin ở mỗi lần đọc. Đường SQL thật trên view pf_cooperative_pub: cooperative/member/app/sharedhtx_integration_test.go.
+type fakeSharedHTX struct {
+	mu    sync.Mutex
+	data  map[uuid.UUID]port.SharedHTX
+	calls []sharedHTXCall
+}
+
+type sharedHTXCall struct {
+	tenant, coop uuid.UUID
+	groups       []string
+}
+
+func newFakeSharedHTX() *fakeSharedHTX { return &fakeSharedHTX{data: map[uuid.UUID]port.SharedHTX{}} }
+
+func (f *fakeSharedHTX) SharedHTX(ctx context.Context, coop uuid.UUID, groups []string) (port.SharedHTX, error) {
+	tid, err := tenant.FromContext(ctx)
+	if err != nil {
+		return port.SharedHTX{}, err
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.calls = append(f.calls, sharedHTXCall{tenant: tid, coop: coop, groups: slices.Clone(groups)})
+	d := f.data[coop]
+	out := port.SharedHTX{Confirmation: d.Confirmation}
+	if slices.Contains(groups, port.FieldGroupProfile) {
+		out.Profile = d.Profile
+	}
+	if slices.Contains(groups, port.FieldGroupProduction) {
+		out.Production = d.Production
+	}
+	if slices.Contains(groups, port.FieldGroupPlots) {
+		out.Plots = d.Plots
+	}
+	return out, nil
+}
+
+// last trả lần đọc cuối của Nút coop.
+func (f *fakeSharedHTX) last(coop uuid.UUID) (sharedHTXCall, bool) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	for i := len(f.calls) - 1; i >= 0; i-- {
+		if f.calls[i].coop == coop {
+			return f.calls[i], true
 		}
 	}
-	exec(`INSERT INTO pf_coop.cooperative(tenant_id,org_ref,area_ha,established_on,location,head_office)
-	  VALUES($1,$2,120.5,'2019-03-01',ST_SetSRID(ST_MakePoint(105.4352,10.3861),4326),'Ấp 1, xã A')
-	  ON CONFLICT (tenant_id,org_ref) DO UPDATE SET area_ha=EXCLUDED.area_ha,established_on=EXCLUDED.established_on,
-	    location=EXCLUDED.location,head_office=EXCLUDED.head_office`, tid, coop1)
-	for i := 0; i < 2; i++ {
-		hh := ids.New()
-		exec(`INSERT INTO pf_coop.household(tenant_id,household_ref,commune_code,active,created_by) VALUES($1,$2,'30001',true,$3)`, tid, hh, actor)
-		exec(`INSERT INTO pf_coop.household_membership(tenant_id,id,household_ref,org_ref,since_date) VALUES($1,$2,$3,$4,'2026-01-01')`, tid, ids.New(), hh, coop1)
+	return sharedHTXCall{}, false
+}
+
+// seedHTXData đặt dữ liệu hệ HTX giả cho tenant bên cấp: hồ sơ, xã viên, thửa, vụ mở, neo đã nhận quyền của coop1; một
+// thửa của coop2 (giá trị như hệ HTX đọc từ view — xem bài kiểm của pf/cooperative).
+func (f *fixture) seedHTXData(coop1, coop2 uuid.UUID, claimed time.Time) {
+	dec := decimal.RequireFromString
+	opt := func(s string) *decimal.Decimal { d := dec(s); return &d }
+	office, est := "Ấp 1, xã A", time.Date(2019, 3, 1, 0, 0, 0, 0, time.UTC)
+	f.htx.data[coop1] = port.SharedHTX{
+		Confirmation: port.SharedConfirmation{Confirmed: true, ClaimedAt: &claimed},
+		Profile: &port.SharedProfile{HeadOffice: &office, EstablishedOn: &est, AreaHa: opt("120.5"), Lat: opt("10.3861"), Lon: opt("105.4352"),
+			MemberHouseholds: 2, UpdatedAt: time.Now().UTC()},
+		Production: &port.SharedProduction{PlotCount: 1, PlotAreaHa: dec("2.5"), Seasons: []port.SharedSeason{{SeasonCode: "DX", SeasonYear: 2026,
+			VarietyCode: "OM5451", Seasons: 1, AreaHa: dec("2.5"), FirstSowingDate: time.Date(2026, 11, 2, 0, 0, 0, 0, time.UTC),
+			LastExpectedHarvestOn: time.Date(2027, 2, 20, 0, 0, 0, 0, time.UTC), ExpectedKg: opt("4200.5"), SOPSteps: 20, SOPDone: 7}}},
+		Plots: []port.SharedPlot{{Ref: ids.New(), CommuneCode: "30001", Status: "active", AreaHa: dec("2.5")}},
 	}
-	plot := func(coop uuid.UUID, status, area string) uuid.UUID {
-		ref := ids.New()
-		exec(`INSERT INTO pf_coop.plot(tenant_id,ref,code,commune_code,cooperative_ref,status,current_version,current_boundary_id,
-		  geom,area_ha,source,created_by) VALUES($1,$2,$3,'30001',$4,$5,1,$6,
-		  ST_Multi(ST_GeomFromText('POLYGON((105 10,105.001 10,105.001 10.001,105 10.001,105 10))',4326)),$7,'web',$8)`,
-			tid, ref, "P-"+ref.String()[24:], coop, status, ids.New(), area, actor)
-		return ref
-	}
-	p1 := plot(coop1, "active", "2.5")
-	plot(coop1, "retired", "1.0")
-	plot(coop2, "active", "3.0")
-	season := ids.New()
-	exec(`INSERT INTO pf_coop.season_current(tenant_id,season_ref,plot_ref,plot_code,household_ref,cooperative_ref,commune_code,
-	 season_code,season_year,variety_code,sop_template_ref,sop_version_id,sop_version_no,sowing_date,expected_harvest_date,
-	 harvest_open_date,area_ha,status,current_event_id,version,location_status,gps_source,on_behalf,opened_by,opened_at)
-	 VALUES($1,$2,$3,'P1',$4,$5,'30001','DX',2026,'OM5451',$6,$7,1,'2026-11-02','2027-02-20','2027-02-01',2.5,'open',$8,1,'matched','manual',false,$9,now())`,
-		tid, season, p1, ids.New(), coop1, ids.New(), ids.New(), ids.New(), actor)
-	exec(`INSERT INTO pf_coop.yield_summary(tenant_id,season_ref,plot_ref,household_ref,cooperative_ref,commune_code,
-	 season_code,season_year,variety_code,status,area_ha,expected_kg,actual_kg,sop_steps,sop_mandatory_steps,
-	 sop_steps_done,sop_mandatory_done,approved_logs,pending_logs)
-	 VALUES($1,$2,$3,$4,$5,'30001','DX',2026,'OM5451','open',2.5,4200.500,NULL,20,0,7,0,0,0)`, tid, season, p1, ids.New(), coop1)
-	exec(`INSERT INTO pf_coop.htx_anchor(tenant_id,anchor_id,anchor_key,mst,status,created_by_kind,created_by,
-	 provisional_org_ref,org_ref,htx_account_ref,claimed_at,claimed_by,last_event_id,last_seq)
-	 VALUES($1,$2,'0312345678','0312345678','claimed','kn',$3,$4,$4,$5,$6,$3,$7,2)`, tid, anchor, actor, coop1, ids.New(), claimed, ids.New())
-	exec(`INSERT INTO pf_coop.htx_anchor_alias(tenant_id,org_ref,anchor_id,role,event_id) VALUES($1,$2,$3,'provisional',$4)`, tid, coop1, anchor, ids.New())
+	f.htx.data[coop2] = port.SharedHTX{Plots: []port.SharedPlot{{Ref: ids.New(), CommuneCode: "30001", Status: "active", AreaHa: dec("3.0")}}}
 }
 
 func htxProposal(grantee, coop uuid.UUID, groups ...string) map[string]any {
@@ -113,8 +134,8 @@ func TestSharedHTXProfiles_NDC317(t *testing.T) {
 		"representative": map[string]any{"full_name": "Nguyễn Văn An", "phone": "0901234567"},
 		"cooperative":    map[string]any{"area_ha": "50"}})
 	coop3 := root.createOrg(map[string]any{"kind": "cooperative", "name": "HTX Chưa Duyệt", "admin_unit_code": "30001", "parent_ref": tr.t30001.String()})
-	anchor, claimed := ids.New(), time.Date(2026, 11, 20, 3, 0, 0, 0, time.UTC)
-	f.seedHTXData(coop1, coop2, anchor, claimed)
+	claimed := time.Date(2026, 11, 20, 3, 0, 0, 0, time.UTC)
+	f.seedHTXData(coop1, coop2, claimed)
 
 	kn := ids.New() // tenant bên nhận (App KN)
 	admin := f.as(f.tenant, uuid.Nil, authz.RolePlatformAdmin)
@@ -218,6 +239,15 @@ func TestSharedHTXProfiles_NDC317(t *testing.T) {
 	if id2 := b["identity"].(map[string]any); id2["claimed_at"] != nil || id2["confirmation_status"] != "unconfirmed" || id2["commune_code"] != "30002" {
 		t.Fatalf("nhóm 0 của HTX chưa có neo: %v", id2)
 	}
+	// Lõi xin hệ HTX ở tenant bên cấp (bằng chứng H4), đúng nhóm của cấp quyền (không gồm Nút chưa duyệt).
+	for coop, want := range map[uuid.UUID][]string{coop1: {"profile", "production"}, coop2: {"representative", "plots"}} {
+		if c, ok := f.htx.last(coop); !ok || c.tenant != f.tenant || !slices.Equal(c.groups, want) {
+			t.Fatalf("lời gọi hệ HTX cho %s: %+v (có %v), muốn tenant bên cấp, nhóm %v", coop, c, ok, want)
+		}
+	}
+	if _, ok := f.htx.last(coop3); ok {
+		t.Fatal("lõi xin dữ liệu HTX của cấp quyền chưa duyệt")
+	}
 	// Mỗi cấp quyền đọc được: một dòng sổ đọc ở tenant bên cấp.
 	if n := f.countIn(f.tenant, "pf_party.partner_read_log WHERE kind = 'htx_profile' AND grantee_tenant_id = '"+kn.String()+"'"); n != 2 {
 		t.Fatalf("sổ đọc htx_profile: %d dòng, muốn 2", n)
@@ -245,6 +275,9 @@ func TestSharedHTXProfiles_NDC317(t *testing.T) {
 	}
 	if id := a["identity"].(map[string]any); id["confirmation_status"] != "confirmed" || id["commune_code"] != "30001" || id["claimed_at"] == nil {
 		t.Fatalf("sau thu hồi mất nhóm 0: %v", id)
+	}
+	if c, _ := f.htx.last(coop1); len(c.groups) != 0 {
+		t.Fatalf("sau thu hồi lõi vẫn xin nhóm 1–3: %v", c.groups)
 	}
 	if b := byGrant(r, g2); b == nil || b["grant_status"] != "active" || b["representative"] == nil {
 		t.Fatalf("thu hồi cấp quyền 1 ảnh hưởng cấp quyền 2: %v", b)

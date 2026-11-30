@@ -142,6 +142,10 @@ func (m *Module) ConsentStates() port.ConsentStates { return m.reg }
 // HTX trả 503 party.dependency_unavailable.
 func (m *Module) UseCoopProfiles(p port.CoopProfiles) { m.reg.Profiles, m.share.Profiles = p, p }
 
+// UseSharedHTX (#317) nối dữ liệu hệ HTX (pf/cooperative) cho hợp đồng đọc hồ sơ HTX dùng chung GET
+// /v1/shared/htx-profiles — lõi chỉ gác bằng cấp quyền htx_profile. Thiếu → 503 party.dependency_unavailable.
+func (m *Module) UseSharedHTX(d port.SharedHTXData) { m.share.HTX = d }
+
 // ScopeResolver cho module khác tính phạm vi theo cây phân cấp (qua port, ADR-0009).
 func (m *Module) ScopeResolver() port.ScopeResolver { return m.reg }
 

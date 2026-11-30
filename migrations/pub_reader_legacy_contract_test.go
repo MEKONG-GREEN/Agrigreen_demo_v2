@@ -203,8 +203,9 @@ func TestLegacyPublishedReaderAccessContract(t *testing.T) {
 	}
 	additions.Access = append(additions.Access, support.Access...)
 	// NDC-SHARE-FIELD-SCOPE (#317): hệ HTX công bố 3 view hồ sơ dùng chung (phụ lục A ADR-0061) — các vai đã là thành viên
-	// r_cooperative_pub đọc được; lõi pf/party khai consumes.publications nên r_party thêm membership r_cooperative_pub
-	// (đọc mọi view của schema, mã lõi chỉ truy vấn confirmations, plots và 3 view shared_*).
+	// r_cooperative_pub đọc được; hệ HTX tự đọc cho cổng partyport.SharedHTXData (pf/cooperative khai consumes.publications)
+	// nên r_cooperative thêm membership r_cooperative_pub (đọc mọi view của schema, mã chỉ truy vấn confirmations, plots và
+	// 3 view shared_*). Lõi r_party không có quyền nào trên pf_cooperative_pub.
 	ndcRaw, err := os.ReadFile("../tests/golden/ndc317-shared-htx-access-additions.json")
 	if err != nil {
 		t.Fatal(err)

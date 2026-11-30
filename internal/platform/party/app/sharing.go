@@ -88,6 +88,8 @@ type Sharing struct {
 	Profiles port.CoopProfiles
 	// Vault: kho định danh — người đại diện HTX (nhóm 3). Nil → người đại diện "không đọc được".
 	Vault client.Client
+	// HTX (#317): dữ liệu hệ HTX của hợp đồng đọc hồ sơ HTX dùng chung (pf/cooperative). Nil → 503.
+	HTX port.SharedHTXData
 }
 
 var (

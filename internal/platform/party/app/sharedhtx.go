@@ -4,7 +4,8 @@ package app
 // 30/11): GET /v1/shared/htx-profiles. Bên nhận (tài khoản dịch vụ, vai mkg_sync — port.RolePartnerSync) liệt kê cấp
 // quyền loại htx_profile của mình ở bảng chiếu share_grant_inbound (mọi trạng thái), kiểm phía bên cấp (dòng share_grant
 // cùng mã, đúng bên nhận), rồi đọc ở tenant bên cấp bằng bằng chứng H4 (RLS vẫn áp, không BYPASSRLS). Dữ liệu HTX
-// lấy CHỈ từ view hệ HTX công bố (pf_cooperative_pub.*, party/store/sharedhtx.go) — lõi chỉ gác bằng cấp quyền:
+// do hệ HTX đưa xuống qua cổng port.SharedHTXData (pf/cooperative cài đặt, gốc lắp ráp nối) ở tenant bên cấp
+// (tenant.WithGrant) — lõi không đọc bảng hay view của hệ HTX, chỉ gác bằng cấp quyền:
 //
 //   - Nhóm 0 (xã từ Nút lõi; trạng thái xác nhận, claimed_at): luôn có với mọi cấp quyền đã từng duyệt — kể cả đã thu
 //     hồi hoặc hết hạn (phụ lục A "Thu hồi cấp quyền → ẩn ngay nhóm 1–3, giữ nhóm 0"). MST và mã neo: null tới khi sổ
@@ -44,14 +45,14 @@ type SharedHTXProfile struct {
 	CooperativeRef   uuid.UUID
 	// Nhóm 0.
 	CommuneCode  string
-	Confirmation store.SharedConfirmation
+	Confirmation port.SharedConfirmation
 	// FieldGroups: nhóm trường có hiệu lực ở lần đọc này (rỗng khi cấp quyền không còn hiệu lực).
 	FieldGroups []string
 	// Nhóm 1–3: nil = không được chia sẻ ở lần đọc này.
-	Profile        *store.SharedProfile
-	Production     *store.SharedProduction
+	Profile        *port.SharedProfile
+	Production     *port.SharedProduction
 	Representative *KNPerson
-	Plots          []store.SharedPlot
+	Plots          []port.SharedPlot
 }
 
 // SharedHTXPage là một trang hồ sơ HTX, con trỏ theo grant_id.
@@ -99,16 +100,21 @@ func (s *Sharing) SharedHTXProfiles(ctx context.Context, after uuid.UUID, limit 
 	return pg, nil
 }
 
-// sharedHTX đọc một cấp quyền trong MỘT giao dịch: kiểm phía bên cấp (dòng share_grant cùng mã, đúng bên nhận, loại
-// htx_profile, có phạm vi trường — thiếu → bỏ qua, ok = false), rồi đọc nhóm 0 và các nhóm có hiệu lực ở tenant bên cấp.
+// sharedHTX đọc một cấp quyền: trong MỘT giao dịch ở tenant bên cấp (bằng chứng H4), kiểm phía bên cấp (dòng
+// share_grant cùng mã, đúng bên nhận, loại htx_profile, có phạm vi trường — thiếu → bỏ qua, ok = false) và đọc Nút lõi;
+// rồi xin hệ HTX nhóm 0 và các nhóm có hiệu lực qua port.SharedHTXData, ngữ cảnh tenant.WithGrant cùng bằng chứng.
 // Trạng thái hiệu lực lấy từ CẢ hai phía.
 func (s *Sharing) sharedHTX(ctx context.Context, grantee uuid.UUID, in store.Inbound, now time.Time) (SharedHTXProfile, bool, error) {
+	if s.HTX == nil {
+		return SharedHTXProfile{}, false, ErrDependency.WithDetail("chưa nối hồ sơ HTX dùng chung của pf/cooperative")
+	}
 	var out SharedHTXProfile
 	var org *store.OrgState
 	var g *store.Grant
 	ok := false
+	access := tenant.MintGrant(grantee, in.Grantor)
 	err := tenant.WithTenantTx(ctx, s.DB, grantee, func(tx pgx.Tx) error {
-		return tenant.Within(ctx, tx, tenant.MintGrant(grantee, in.Grantor), func() error {
+		return tenant.Within(ctx, tx, access, func() error {
 			var e error
 			if g, e = store.GrantByID(ctx, tx, in.GrantID, false); e != nil {
 				return e
@@ -125,18 +131,14 @@ func (s *Sharing) sharedHTX(ctx context.Context, grantee uuid.UUID, in store.Inb
 			case now.Before(g.ValidFrom) || !now.Before(g.ValidTo) || now.Before(in.ValidFrom) || !now.Before(in.ValidTo):
 				out.GrantStatus = SharedGrantExpired
 			}
+			if out.GrantStatus == SharedGrantActive {
+				out.FieldGroups = g.Terms.FieldGroups
+			}
 			if org, e = store.OrgByRef(ctx, tx, coop, false); e != nil {
 				return e
 			}
 			if org != nil {
 				out.CommuneCode = org.AdminUnitCode
-			}
-			if out.Confirmation, e = store.SharedConfirmationOf(ctx, tx, coop); e != nil {
-				return e
-			}
-			if out.GrantStatus == SharedGrantActive {
-				out.FieldGroups = g.Terms.FieldGroups
-				return sharedGroups(ctx, tx, coop, &out)
 			}
 			return nil
 		})
@@ -144,40 +146,25 @@ func (s *Sharing) sharedHTX(ctx context.Context, grantee uuid.UUID, in store.Inb
 	if err != nil || !ok {
 		return SharedHTXProfile{}, false, err
 	}
+	gctx, err := tenant.WithGrant(ctx, access) // H4: chỉ bằng chứng do pf/party đúc mới đổi được sang bên cấp
+	if err != nil {
+		return SharedHTXProfile{}, false, err
+	}
+	data, err := s.HTX.SharedHTX(gctx, out.CooperativeRef, out.FieldGroups)
+	if err != nil {
+		return SharedHTXProfile{}, false, err
+	}
+	out.Confirmation, out.Profile, out.Production, out.Plots = data.Confirmation, data.Profile, data.Production, data.Plots
 	if slices.Contains(out.FieldGroups, port.FieldGroupRepresentative) {
 		out.Representative = s.representative(ctx, org)
 	}
 	pg := port.ShareGrant{ID: g.GrantID, Grantor: in.Grantor, Grantee: grantee, Kinds: g.Kinds, ValidFrom: g.ValidFrom, ValidTo: g.ValidTo,
-		Access: tenant.MintGrant(grantee, in.Grantor)}
+		Access: access}
 	if err := s.RecordRead(ctx, pg, port.PartnerRead{Kind: port.KindHTXProfile, Endpoint: sharedHTXEndpoint,
 		Query: "grant=" + g.GrantID.String(), Items: 1}); err != nil {
 		return SharedHTXProfile{}, false, err
 	}
 	return out, true, nil
-}
-
-// sharedGroups đọc nhóm 1–3 (trừ người đại diện — kho định danh, ngoài giao dịch) có trong out.FieldGroups.
-func sharedGroups(ctx context.Context, tx pgx.Tx, coop uuid.UUID, out *SharedHTXProfile) error {
-	for _, grp := range out.FieldGroups {
-		var err error
-		switch grp {
-		case port.FieldGroupProfile:
-			out.Profile, err = store.SharedProfileOf(ctx, tx, coop)
-			if err == nil && out.Profile == nil {
-				out.Profile = &store.SharedProfile{} // HTX chưa có hồ sơ: nhóm được cấp, trường rỗng
-			}
-		case port.FieldGroupProduction:
-			var p store.SharedProduction
-			p, err = store.SharedProductionOf(ctx, tx, coop)
-			out.Production = &p
-		case port.FieldGroupPlots:
-			out.Plots, err = store.SharedPlotsOf(ctx, tx, coop)
-		}
-		if err != nil {
-			return err
-		}
-	}
-	return nil
 }
 
 // representative đọc nhãn người đại diện ở kho định danh (Display: nhãn tên, SĐT đã che). Không có người đại diện →
