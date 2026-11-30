@@ -185,3 +185,15 @@ Nguồn: hồ sơ HTX và các hợp đồng view `pf_cooperative_pub.*` đang c
 | NDC-KN-UAT-ETL | APP_KN | APP_KN_v1.0#192 | APP_KN #189, #190 | st:blocked |
 
 Gói `st:blocked` chuyển `st:ready` khi gói phụ thuộc đã gộp `dev`.
+
+## Bổ sung 30/11/2026 — App HTX, MKG và CGH cũng là hệ riêng (người dùng duyệt 30/11)
+
+**Quyết định của người dùng (30/11):** App HTX là hệ nghiệp vụ riêng, **tách logic trong repo nền tảng** (schema riêng, chỉ trao đổi với lõi qua hợp đồng; có thể tách binary sau), người dùng HTX ở **realm `htx`**. **MKG** (`internal/mkg/*`, `pf/cropcycle`, `pf/simulation`, `web-internal`, `mkg-field-app`) là hệ riêng như HTX. **CGH** (`pf/mechanization`) là hệ thứ tư riêng. `pf/waterway` và `pf/mrv` là module của lõi chung.
+
+**Mô hình:** lõi chung gồm sổ định danh (tổ chức, neo HTX theo MST, đơn vị hành chính), lớp hình học dùng chung trong `pf/geo`, cấp quyền `share_grant`, Public API + đo lường và các năng lực dùng chung (`notify`, `forms`, `workflow`, `export`, `evidence`, `sync`, `waterway`, `mrv`…). App KN, App HTX, MKG và CGH là các hệ nghiệp vụ ngang nhau, chỉ trao đổi qua lõi (hợp đồng `_pub`, sự kiện, cổng do lõi khai báo và hệ cài đặt). Lõi không đọc bảng hay view của hệ; cổng `tools/sysboundary` chặn cạnh mới lõi → hệ và hệ → hệ.
+
+**Sửa các mục trên:**
+- Mục 1, "Định danh HTX": chủ ghi là **lõi** — sổ neo chuyển từ `pf_coop` sang `pf_party` (migration chỉ thêm, chép một lần có đếm, bảng cũ chỉ đọc). App KN, App HTX và MKG gọi lõi để lập neo tạm / nhận quyền.
+- Mục 1, "Hồ sơ HTX do HTX tự khai": chủ ghi là **hệ HTX**; phần dùng chung HTX công bố qua view `_pub` của mình và cài đặt cổng do lõi khai báo; lõi gác bằng `share_grant`.
+- Mục 3, GIS: thửa gốc HTX thuộc hệ HTX (`pf_coop`, từ W3.3); thửa KN của HTX tạm ở APP_KN. Lõi có **lớp hình học dùng chung** trong `pf/geo` nhận hình học các hệ đẩy xuống khi được phép (KN khi HTX đã nhận quyền; HTX khi chia sẻ).
+- Danh tính: mỗi hệ một realm — `kn`, `htx`; MKG và quản trị lõi ở `agrigreen`.
