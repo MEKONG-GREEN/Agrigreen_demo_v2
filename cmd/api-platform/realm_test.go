@@ -271,7 +271,7 @@ func TestKeycloakRealmCoversRolesAndClaims(t *testing.T) {
 // Keycloak lưu description của vai/client trong cột VARCHAR(255): mô tả dài hơn làm --import-realm hỏng và
 // Keycloak không khởi động (Compose: "Value too long for column DESCRIPTION"). Đếm theo ký tự, không theo byte.
 func TestKeycloakRealmDescriptionsFitColumn(t *testing.T) {
-	for _, name := range []string{"agrigreen-realm.json", "agrigreen-kn-admin-realm.json"} {
+	for _, name := range []string{"agrigreen-realm.json", "agrigreen-kn-admin-realm.json", "kn-realm.json"} {
 		raw, err := os.ReadFile(filepath.Join(repoRoot, "deploy", "compose", "keycloak", name))
 		if err != nil {
 			t.Fatal(err)
