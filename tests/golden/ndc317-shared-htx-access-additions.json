@@ -1,0 +1,79 @@
+{
+  "Roles": [],
+  "Access": [
+    {
+      "Reader": "r_agg",
+      "View": "pf_cooperative_pub.v1_shared_open_seasons"
+    },
+    {
+      "Reader": "r_agg",
+      "View": "pf_cooperative_pub.v1_shared_plot_totals"
+    },
+    {
+      "Reader": "r_agg",
+      "View": "pf_cooperative_pub.v1_shared_profiles"
+    },
+    {
+      "Reader": "r_cooperative",
+      "View": "pf_cooperative_pub.v1_confirmations"
+    },
+    {
+      "Reader": "r_cooperative",
+      "View": "pf_cooperative_pub.v1_cooperatives"
+    },
+    {
+      "Reader": "r_cooperative",
+      "View": "pf_cooperative_pub.v1_plot_export"
+    },
+    {
+      "Reader": "r_cooperative",
+      "View": "pf_cooperative_pub.v1_plots"
+    },
+    {
+      "Reader": "r_cooperative",
+      "View": "pf_cooperative_pub.v1_seasons"
+    },
+    {
+      "Reader": "r_cooperative",
+      "View": "pf_cooperative_pub.v1_shared_open_seasons"
+    },
+    {
+      "Reader": "r_cooperative",
+      "View": "pf_cooperative_pub.v1_shared_plot_totals"
+    },
+    {
+      "Reader": "r_cooperative",
+      "View": "pf_cooperative_pub.v1_shared_profiles"
+    },
+    {
+      "Reader": "r_extension",
+      "View": "pf_cooperative_pub.v1_shared_open_seasons"
+    },
+    {
+      "Reader": "r_extension",
+      "View": "pf_cooperative_pub.v1_shared_plot_totals"
+    },
+    {
+      "Reader": "r_extension",
+      "View": "pf_cooperative_pub.v1_shared_profiles"
+    },
+    {
+      "Reader": "r_metrics",
+      "View": "pf_cooperative_pub.v1_shared_open_seasons"
+    },
+    {
+      "Reader": "r_metrics",
+      "View": "pf_cooperative_pub.v1_shared_plot_totals"
+    },
+    {
+      "Reader": "r_metrics",
+      "View": "pf_cooperative_pub.v1_shared_profiles"
+    }
+  ],
+  "Memberships": [
+    {
+      "Reader": "r_cooperative",
+      "Granted": "r_cooperative_pub"
+    }
+  ]
+}

@@ -1,0 +1,102 @@
+{
+  "view": "pf_cooperative_pub.v1_shared_open_seasons",
+  "directive": "pf_cooperative_pub.shared_open_seasons/v1",
+  "owner": "pf/cooperative",
+  "status": "published",
+  "package": "NDC-SHARE-FIELD-SCOPE (#317)",
+  "migration": "pf 20261130130001",
+  "consumers": [
+    "pf/party: GET /v1/shared/htx-profiles, only after share_grant htx_profile check (r_party via r_cooperative_pub)"
+  ],
+  "purpose": "Group 2 of ADR-0061 annex A: open seasons aggregated per HTX x season x year x variety. No household_ref, no plot_ref.",
+  "grain": "tenant x cooperative x season x year x variety",
+  "key": [
+    "tenant_id",
+    "cooperative_ref",
+    "season_code",
+    "season_year",
+    "variety_code"
+  ],
+  "closed_rule": "Current native projections; no snapshot. Grantee reads only while the grant is active and carries the field group.",
+  "personal_data": false,
+  "columns": [
+    {
+      "name": "tenant_id",
+      "type": "uuid",
+      "nullable": false,
+      "description": "tenant id (custodial)"
+    },
+    {
+      "name": "cooperative_ref",
+      "type": "uuid",
+      "nullable": false,
+      "description": "cooperative org ref"
+    },
+    {
+      "name": "season_code",
+      "type": "text",
+      "nullable": false,
+      "description": "season code"
+    },
+    {
+      "name": "season_year",
+      "type": "integer",
+      "nullable": false,
+      "description": "season year"
+    },
+    {
+      "name": "variety_code",
+      "type": "text",
+      "nullable": false,
+      "description": "variety code"
+    },
+    {
+      "name": "seasons",
+      "type": "bigint",
+      "nullable": false,
+      "description": "open plot-seasons in group"
+    },
+    {
+      "name": "area_ha",
+      "type": "numeric",
+      "nullable": false,
+      "description": "sum of season area (ha)"
+    },
+    {
+      "name": "first_sowing_date",
+      "type": "date",
+      "nullable": false,
+      "description": "earliest sowing date"
+    },
+    {
+      "name": "last_expected_harvest_date",
+      "type": "date",
+      "nullable": false,
+      "description": "latest expected harvest date"
+    },
+    {
+      "name": "expected_kg",
+      "type": "numeric",
+      "nullable": true,
+      "description": "sum of expected yield (kg)"
+    },
+    {
+      "name": "actual_kg",
+      "type": "numeric",
+      "nullable": true,
+      "description": "sum of actual yield (kg)"
+    },
+    {
+      "name": "sop_steps",
+      "type": "bigint",
+      "nullable": false,
+      "description": "sum of SOP steps"
+    },
+    {
+      "name": "sop_steps_done",
+      "type": "bigint",
+      "nullable": false,
+      "description": "sum of SOP steps done"
+    }
+  ]
+}

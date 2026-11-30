@@ -44,6 +44,7 @@ provides:
     - ScopeResolver
     - SeasonActivity
     - SessionContext
+    - SharedHTXData
     - TenantTransfers
     - TransferTokenVerifier
     - ValveGrants

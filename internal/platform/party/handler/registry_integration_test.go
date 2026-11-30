@@ -47,6 +47,7 @@ type fixture struct {
 	units *fakeUnits
 	// profiles: hồ sơ HTX giả của pf/cooperative (W3.3 — partyport.CoopProfiles).
 	profiles *fakeCoopProfiles
+	htx      *fakeSharedHTX
 	mod      *party.Module
 	pool     *pgxpool.Pool
 	tenant   uuid.UUID
@@ -62,6 +63,8 @@ func newFixture(t *testing.T) *fixture {
 	mod := party.New(pgtest.Get(t).Pool(t, migrations.PF, dbadmin.AppPlatform), clock.System{}, party.Deps{AdminUnits: units, Vault: vault})
 	profiles := newFakeCoopProfiles()
 	mod.UseCoopProfiles(profiles)
+	htx := newFakeSharedHTX() // #317: hệ HTX giả của hợp đồng đọc hồ sơ HTX dùng chung
+	mod.UseSharedHTX(htx)
 	log := telemetry.NewLogger("test", io.Discard)
 
 	appEng := httpx.NewEngine(log, 1<<20)
@@ -71,7 +74,7 @@ func newFixture(t *testing.T) *fixture {
 	appSrv, adminSrv := httptest.NewServer(appEng), httptest.NewServer(adminEng)
 	t.Cleanup(appSrv.Close)
 	t.Cleanup(adminSrv.Close)
-	return &fixture{t: t, env: env, iss: iss, app: appSrv, admin: adminSrv, vault: vault, units: units, profiles: profiles, mod: mod, pool: pool, tenant: ids.New()}
+	return &fixture{t: t, env: env, iss: iss, app: appSrv, admin: adminSrv, vault: vault, units: units, profiles: profiles, htx: htx, mod: mod, pool: pool, tenant: ids.New()}
 }
 
 type caller struct {
