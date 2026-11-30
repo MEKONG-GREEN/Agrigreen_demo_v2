@@ -70,7 +70,7 @@ describe("kế hoạch nhân lực năm (W11.27, FN-11) — giả lập", () => 
     const { pa } = await clientFor("kn-admin", "asg-admin");
     const p = await pa.open({ year: 2027, due_on: "2026-11-30", cutoff_on: "2026-10-12" });
     expect(p.status).toBe("open");
-    expect(await problemCode(pa.open({ year: 2027, due_on: "2026-11-30" }))).toBe("hrm.plan_exists");
+    expect(await problemCode(pa.open({ year: 2027, due_on: "2026-11-30", cutoff_on: "2026-10-12" }))).toBe("hrm.plan_exists");
     const s = await pa.summary(2027);
     expect(s.rows.length).toBe(p.units.length);
     expect(s.totals.current).toBe(s.rows.reduce((a, r) => a + r.values.current, 0));
@@ -97,6 +97,9 @@ describe("kế hoạch nhân lực năm (W11.27, FN-11) — giả lập", () => 
     const year = screen.getByLabelText("Năm kế hoạch") as HTMLInputElement;
     await u.clear(year);
     await u.type(year, "2027");
+    const cutoff = screen.getByLabelText("Ngày chốt số liệu hiện có") as HTMLInputElement;
+    await u.clear(cutoff);
+    await u.type(cutoff, "2026-10-12");
     await u.click(screen.getByRole("button", { name: "Mở kỳ" }));
     expect(await screen.findByText("Toàn Trung tâm")).toBeTruthy();
     expect(screen.getByRole("heading", { name: "Kế hoạch nhân lực năm 2027" })).toBeTruthy();
