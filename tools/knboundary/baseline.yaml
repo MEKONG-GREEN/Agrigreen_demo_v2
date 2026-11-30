@@ -92,9 +92,6 @@ couplings:
   - {rule: kn-symbol-in-shared, from: internal/platform/accounts/store/kn.go, to: (tệp)}
   - {rule: kn-symbol-in-shared, from: internal/platform/accounts/store/kn_attrs.go, to: (tệp)}
   - {rule: kn-symbol-in-shared, from: internal/platform/accounts/store/kn_xascope.go, to: (tệp)}
-  - {rule: kn-symbol-in-shared, from: internal/platform/cooperative/anchor/app/service.go, to: roleKNNationalAdmin}
-  - {rule: kn-symbol-in-shared, from: internal/platform/cooperative/anchor/app/service.go, to: roleKNProvinceAdmin}
-  - {rule: kn-symbol-in-shared, from: internal/platform/cooperative/anchor/domain/mst.go, to: CreatedByKN}
   - {rule: kn-symbol-in-shared, from: internal/platform/cooperative/member/app/kn_household.go, to: (tệp)}
   - {rule: kn-symbol-in-shared, from: internal/platform/cooperative/member/app/kn_household.go, to: ErrKNReadOnly}
   - {rule: kn-symbol-in-shared, from: internal/platform/cooperative/member/app/kn_household.go, to: ErrKNSupportReason}

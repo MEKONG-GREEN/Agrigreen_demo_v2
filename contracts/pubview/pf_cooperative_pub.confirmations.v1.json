@@ -4,7 +4,7 @@
   "owner": "pf/cooperative",
   "status": "published",
   "package": "KNSPLIT-2-HTX-DATA-A",
-  "migration": "pf 20261018030844",
+  "migration": "pf 20261018030844 (nguồn đổi sang pf_party_pub.v1_htx_anchor_aliases ở pf 20261129174903)",
   "consumers": [
     "r_metrics, r_agg through existing published-schema policy; no KN reader grant yet"
   ],

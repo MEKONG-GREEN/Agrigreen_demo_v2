@@ -202,6 +202,21 @@ func TestLegacyPublishedReaderAccessContract(t *testing.T) {
 		t.Fatal("#313 support export adds view access only")
 	}
 	additions.Access = append(additions.Access, support.Access...)
+	// NDC-ANCHOR-SERVICE (#316): sổ neo HTX ở lõi công bố pf_party_pub.v1_htx_anchor_aliases (đọc qua r_party_pub sẵn có);
+	// hệ HTX (r_cooperative) thành viên r_party_pub để đọc trạng thái xác nhận/bí danh thay bảng pf_coop.htx_anchor* cũ.
+	anchorRaw, err := os.ReadFile("../tests/golden/ndc316-anchor-aliases-access-additions.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var anchorAccess snapshot
+	if err := json.Unmarshal(anchorRaw, &anchorAccess); err != nil {
+		t.Fatal(err)
+	}
+	if len(anchorAccess.Roles) != 0 || len(anchorAccess.Memberships) != 1 {
+		t.Fatal("#316 adds view access and one r_cooperative → r_party_pub membership only")
+	}
+	additions.Access = append(additions.Access, anchorAccess.Access...)
+	additions.Memberships = append(additions.Memberships, anchorAccess.Memberships...)
 	// #184 adds a new dormant capability role, not a change to any frozen OLD role.
 	// Keep its flags exact and leave Access/Memberships empty: any inherited or
 	// direct published-view grant to r_guestlink must still fail this snapshot.

@@ -1,6 +1,7 @@
 // Package party là module bên tham gia (mục 10.5): đồng ý theo mục đích, cây tổ
 // chức TW → Tỉnh → Xã, Nút HTX/THT (ADR-0009). Hồ sơ HTX, nông hộ, xã viên và sổ hồ sơ KN
-// thuộc pf/cooperative từ W3.3 — nối qua port (UseCoopProfiles, OrgDirectory, ConsentStates).
+// thuộc pf/cooperative từ W3.3 — nối qua port (UseCoopProfiles, OrgDirectory, ConsentStates). Sổ định danh HTX theo mã số
+// thuế (neo HTX, ADR-0052) ở lõi chung từ #316 (anchor/, pf_party.htx_anchor*).
 //
 // Module khác chỉ được import party/port (R-02). Tệp này nối các lớp cho
 // cmd/api-platform.
@@ -11,6 +12,8 @@ import (
 
 	"github.com/gin-gonic/gin"
 
+	anchorapp "github.com/MEKONG-GREEN/Agrigreen_demo_v2/internal/platform/party/anchor/app"
+	anchorhttp "github.com/MEKONG-GREEN/Agrigreen_demo_v2/internal/platform/party/anchor/handler"
 	"github.com/MEKONG-GREEN/Agrigreen_demo_v2/internal/platform/party/app"
 	"github.com/MEKONG-GREEN/Agrigreen_demo_v2/internal/platform/party/handler"
 	"github.com/MEKONG-GREEN/Agrigreen_demo_v2/internal/platform/party/port"
@@ -47,6 +50,7 @@ type Module struct {
 	kn        *app.KN
 	mods      *app.Modules
 	transfers *app.Transfers
+	anchor    *anchorapp.Service // #316: sổ neo HTX ở lõi
 }
 
 // New tạo module với pool của vai party_app. deps tùy chọn để giữ tương thích
@@ -70,6 +74,7 @@ func New(db tenant.Beginner, clk clock.Clock, deps ...Deps) *Module {
 		kn:        kn,
 		mods:      mods,
 		transfers: app.NewTransfers(db, clk, d.Transfers),
+		anchor:    &anchorapp.Service{DB: db, Clock: clk, Creator: reg},
 	}
 }
 
@@ -80,7 +85,8 @@ func (m *Module) RegisterApp(rg *gin.RouterGroup) {
 	handler.Me{Reg: m.reg}.Register(rg)
 	handler.Sharing{Svc: m.share}.RegisterApp(rg)
 	handler.KN{Svc: m.kn}.RegisterApp(rg)
-	handler.Modules{Svc: m.mods}.RegisterApp(rg) // W1.4: GET /v1/me/modules
+	handler.Modules{Svc: m.mods}.RegisterApp(rg)      // W1.4: GET /v1/me/modules
+	anchorhttp.Handler{Svc: m.anchor}.RegisterApp(rg) // #316: /v1/connector/htx-anchors (tài khoản dịch vụ các hệ)
 }
 
 // RegisterAdmin gắn route Admin API.
@@ -88,8 +94,19 @@ func (m *Module) RegisterAdmin(rg *gin.RouterGroup) {
 	handler.Registry{Reg: m.reg, KN: m.kn}.RegisterAdmin(rg)
 	handler.Sharing{Svc: m.share}.RegisterAdmin(rg)
 	handler.KN{Svc: m.kn}.RegisterAdmin(rg)
-	handler.Modules{Svc: m.mods}.RegisterAdmin(rg) // W1.4: /v1/modules*
+	handler.Modules{Svc: m.mods}.RegisterAdmin(rg)      // W1.4: /v1/modules*
+	anchorhttp.Handler{Svc: m.anchor}.RegisterAdmin(rg) // ADR-0052: /v1/htx-anchors*
 }
+
+// UseHTXData (#316) nối cổng số dòng dữ liệu của hệ HTX (pf/cooperative) cho báo cáo nhận quyền của sổ neo.
+func (m *Module) UseHTXData(d port.HTXData) { m.anchor.Data = d }
+
+// Anchors trả use case sổ neo HTX (kiểm thử, gốc lắp ráp).
+func (m *Module) Anchors() *anchorapp.Service { return m.anchor }
+
+// AnchorClaimFeed (#316) là nguồn feed tích hợp htx_anchor_claims (neo đã nhận quyền) cho job dựng feed của pf/apiclient
+// (cài đặt apiclient/port.PublishedSource theo cấu trúc — pf/apiclient phụ thuộc pf/party).
+func (m *Module) AnchorClaimFeed() anchorapp.ClaimFeed { return anchorapp.ClaimFeed{Svc: m.anchor} }
 
 // ModuleEnablement (W1.4, R-MOD-08) cho gốc lắp ráp và pf/accounts: trạng thái bật module theo đơn vị.
 func (m *Module) ModuleEnablement() port.ModuleEnablement { return m.mods }
@@ -140,7 +157,9 @@ func (m *Module) ConsentStates() port.ConsentStates { return m.reg }
 // UseCoopProfiles (W3.3) nối hồ sơ HTX và số nông hộ thành viên của pf/cooperative cho các màn HTX của sổ tổ
 // chức (G1, HTX US-HTX-*, KN FN-XA-03.03, danh bạ đối tác) và bước 2 của tạo HTX. Thiếu → thao tác cần hồ sơ
 // HTX trả 503 party.dependency_unavailable.
-func (m *Module) UseCoopProfiles(p port.CoopProfiles) { m.reg.Profiles, m.share.Profiles = p, p }
+func (m *Module) UseCoopProfiles(p port.CoopProfiles) {
+	m.reg.Profiles, m.share.Profiles, m.anchor.Profiles = p, p, p
+}
 
 // ScopeResolver cho module khác tính phạm vi theo cây phân cấp (qua port, ADR-0009).
 func (m *Module) ScopeResolver() port.ScopeResolver { return m.reg }
