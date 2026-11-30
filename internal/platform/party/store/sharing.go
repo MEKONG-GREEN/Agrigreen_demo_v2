@@ -119,7 +119,7 @@ type Terms struct {
 	ScopeNodeRef *uuid.UUID // Nút phạm vi của đơn vị chủ (intra_platform)
 	PurposeCode  *string
 	BasisRef     *string // mã thỏa thuận chia sẻ
-	// Phạm vi trường của cấp quyền hồ sơ HTX (loại htx_profile, NDC-SHARE-FIELD-SCOPE pf 20261129165607): Nút HTX
+	// Phạm vi trường của cấp quyền hồ sơ HTX (loại htx_profile, NDC-SHARE-FIELD-SCOPE pf 20261129180000): Nút HTX
 	// chủ thể và nhóm trường (profile, production, representative, plots). nil/rỗng = không phải cấp quyền hồ sơ HTX.
 	FieldSubjectRef *uuid.UUID
 	FieldGroups     []string
