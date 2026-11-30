@@ -104,8 +104,9 @@ describe("menu App HTX theo vai", () => {
     "/htx/tai-khoan-nong-dan",
     "/htx/yeu-cau-ho-tro",
     "/htx/thu-gom",
+    "/htx/nhan-quyen",
   ];
-  const MANAGER_ONLY = ["/htx/phe-duyet", "/htx/lich-bao-cao", "/htx/yeu-cau-ho-tro", "/htx/thu-gom"];
+  const MANAGER_ONLY = ["/htx/phe-duyet", "/htx/lich-bao-cao", "/htx/yeu-cau-ho-tro", "/htx/thu-gom", "/htx/nhan-quyen"];
 
   it("Quản lý HTX chỉ thấy màn hình HTX của mình, vào thẳng bảng điều hành sản xuất", () => {
     const p = persona("htx");
