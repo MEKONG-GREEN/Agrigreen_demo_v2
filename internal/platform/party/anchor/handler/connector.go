@@ -28,6 +28,7 @@ func (h Handler) RegisterApp(rg *gin.RouterGroup) {
 	rg.POST("/connector/htx-anchors", h.connectorCreate)
 	rg.GET("/connector/htx-anchors", h.connectorLookup)
 	rg.POST("/connector/htx-anchors/:anchor_id/claim", h.connectorClaim)
+	h.registerSelf(rg) // #318: /v1/htx-claim (người dùng HTX tự nhận quyền, ký thỏa thuận chia sẻ cho KN)
 }
 
 // connectorDTO chỉ trả trường bộ nối cần (không bí danh, tài khoản HTX, thỏa thuận).

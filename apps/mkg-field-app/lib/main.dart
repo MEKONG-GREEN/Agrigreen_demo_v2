@@ -19,17 +19,21 @@ import 'ui/providers.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  final env = AppConfig.fromEnvironment(
-    oidcClientId: mkgOidcClientId,
-    oidcRedirectUrl: mkgOidcRedirect,
-  );
-  // API là api-internal của vùng mkg (không phải Application API nền tảng).
+  // API là api-internal của vùng mkg (không phải Application API nền tảng). Issuer và audience
+  // truyền riêng cho app này (#333, D-44): token phải mang audience của api-internal.
   final config = AppConfig(
     apiBaseUrl: const String.fromEnvironment(
       'AG_MKG_API_BASE',
       defaultValue: 'https://mkg-internal.dev.agrigreen.vn',
     ),
-    oidcIssuer: env.oidcIssuer,
+    oidcIssuer: const String.fromEnvironment(
+      'AG_MKG_OIDC_ISSUER',
+      defaultValue: 'https://id.dev.agrigreen.vn/realms/agrigreen',
+    ),
+    oidcAudience: const String.fromEnvironment(
+      'AG_MKG_OIDC_AUDIENCE',
+      defaultValue: 'agrigreen-api-internal',
+    ),
     oidcClientId: mkgOidcClientId,
     oidcRedirectUrl: mkgOidcRedirect,
   );

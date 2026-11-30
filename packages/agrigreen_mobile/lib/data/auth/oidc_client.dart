@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:flutter_appauth/flutter_appauth.dart';
 
 import '../../core/config.dart';
@@ -20,6 +22,23 @@ class OidcException implements Exception {
   final String message;
   @override
   String toString() => message;
+}
+
+/// Access token (JWT) có [audience] trong claim `aud` (chuỗi hoặc mảng) không.
+/// Chỉ đọc payload để báo lỗi cấu hình sớm; chữ ký do backend kiểm.
+bool accessTokenHasAudience(String accessToken, String audience) {
+  final parts = accessToken.split('.');
+  if (parts.length != 3) return false;
+  try {
+    final claims = jsonDecode(
+      utf8.decode(base64Url.decode(base64Url.normalize(parts[1]))),
+    );
+    if (claims is! Map<String, dynamic>) return false;
+    final aud = claims['aud'];
+    return aud == audience || (aud is List && aud.contains(audience));
+  } on FormatException {
+    return false;
+  }
 }
 
 /// Đăng nhập OIDC (Authorization Code + PKCE) với Keycloak.
@@ -52,6 +71,7 @@ class AppAuthOidcClient implements OidcClient {
       );
       final at = r.accessToken;
       if (at == null) throw OidcException('Máy chủ không trả access token.');
+      _checkAudience(at);
       return OidcTokens(
         accessToken: at,
         refreshToken: r.refreshToken,
@@ -62,6 +82,15 @@ class AppAuthOidcClient implements OidcClient {
       throw OidcException('Đã hủy đăng nhập.');
     } on FlutterAppAuthPlatformException catch (e) {
       throw OidcException('Đăng nhập thất bại: ${e.code}');
+    }
+  }
+
+  void _checkAudience(String accessToken) {
+    final aud = _config.oidcAudience;
+    if (aud != null && !accessTokenHasAudience(accessToken, aud)) {
+      throw OidcException(
+        'Token không dành cho API của app (thiếu audience $aud) — kiểm tra issuer và client OIDC.',
+      );
     }
   }
 
@@ -79,6 +108,7 @@ class AppAuthOidcClient implements OidcClient {
       );
       final at = r.accessToken;
       if (at == null) throw OidcException('Làm mới token thất bại.');
+      _checkAudience(at);
       return OidcTokens(
         accessToken: at,
         refreshToken: r.refreshToken ?? refreshToken,

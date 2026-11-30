@@ -35,6 +35,7 @@ import 'crop_service.dart';
 import 'manager_service.dart';
 import 'news_service.dart';
 import 'profile_service.dart';
+import 'claim_service.dart';
 import 'staff_service.dart';
 import 'support_service.dart';
 
@@ -126,6 +127,7 @@ class HtxServices {
     required this.support,
     required this.collection,
     required this.staff,
+    required this.claim,
     required this.news,
     required this.manager,
     required this.boundaries,
@@ -153,6 +155,9 @@ class HtxServices {
   /// Thu gom rơm MKG (G3-2): lịch gom, bảng kê số cuộn, xác nhận/tranh chấp.
   final CollectionService collection;
   final StaffService staff;
+
+  /// Nhận quyền HTX theo mã số thuế và thỏa thuận chia sẻ dữ liệu (#318).
+  final ClaimService claim;
   final NewsService news;
   final ManagerService manager;
 
@@ -275,6 +280,7 @@ class HtxServices {
       ),
       collection: CollectionService(outbox: outbox, refs: refs),
       staff: StaffService(api: api, dialer: pf.dialer),
+      claim: ClaimService(api: api, ids: pf.ids),
       news: NewsService(refs: refs, actions: actions),
       manager: ManagerService(
         api: api,

@@ -7,7 +7,8 @@
 #      tệp realm, không dùng ở production:
 #        agrigreen-dev-edge-proposer  vai scale_supervisor  (đề xuất)
 #        agrigreen-dev-edge-approver  vai device_approver   (duyệt — sub khác người đề xuất)
-#      Token mang aud agrigreen-api, tenant_id MKG dev cố định và amr [pwd, otp]: tài khoản
+#      Token mang aud agrigreen-api-internal (audience riêng của api-internal, #333), tenant_id
+#      MKG dev cố định và amr [pwd, otp]: tài khoản
 #      dịch vụ không có yếu tố thứ hai thật, claim này chỉ được phép ở realm Local/CI. Hai client
 #      bỏ scope mặc định agrigreen-claims: mapper amr (oidc-amr-mapper) của scope đó cho [] với
 #      client_credentials và ghi đè amr gắn cứng theo thứ tự không cố định (lúc proposer, lúc approver);
@@ -61,7 +62,7 @@ token() {
       -s 'attributes."access.token.lifespan"=900' > /dev/null
     cid=$(kc get clients -r agrigreen -q clientId="$1" --fields id --format csv --noquotes | tr -d '\r')
     kc create "clients/$cid/protocol-mappers/models" -r agrigreen -s protocol=openid-connect -s name=aud \
-      -s protocolMapper=oidc-audience-mapper -s 'config."included.client.audience"=agrigreen-api' \
+      -s protocolMapper=oidc-audience-mapper -s 'config."included.client.audience"=agrigreen-api-internal' \
       -s 'config."access.token.claim"=true' > /dev/null
     kc create "clients/$cid/protocol-mappers/models" -r agrigreen -s protocol=openid-connect -s name=tenant_id \
       -s protocolMapper=oidc-hardcoded-claim-mapper -s 'config."claim.name"=tenant_id' \
@@ -73,6 +74,11 @@ token() {
   fi
   # Ngoài khối tạo: client từ lần chạy trước cũng được gỡ. Chưa gắn → kcadm báo lỗi, bỏ qua.
   kc delete "clients/$cid/default-client-scopes/$CLAIMS_SCOPE" -r agrigreen > /dev/null 2>&1 || true
+  # Client tạo trước #333 còn mapper aud agrigreen-api (api-internal từ chối): đổi sang audience của api-internal.
+  mid=$(kc get "clients/$cid/protocol-mappers/models" -r agrigreen --fields id,name --format csv --noquotes | tr -d '\r' | \
+    awk -F, '$2 == "aud" { print $1 }')
+  [ -z "$mid" ] || kc update "clients/$cid/protocol-mappers/models/$mid" -r agrigreen \
+    -s 'config."included.client.audience"=agrigreen-api-internal' > /dev/null
   secret=$(head -c 24 /dev/urandom | od -An -v -tx1 | tr -d ' \n')
   kc update "clients/$cid" -r agrigreen -s "secret=$secret" > /dev/null
   curl -fsS --retry 10 --retry-delay 2 --retry-all-errors -X POST "$KC/realms/agrigreen/protocol/openid-connect/token" \

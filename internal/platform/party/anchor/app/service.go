@@ -89,6 +89,10 @@ type Service struct {
 	Data     partyport.HTXData              // số dòng dữ liệu hệ HTX của Nút (báo cáo nhận quyền)
 	DB       tenant.Beginner                // đã bọc vai r_party
 	Clock    clock.Clock
+	// Agreements (#318): sổ cấp quyền của lõi cho thỏa thuận chia sẻ khi HTX tự nhận quyền (SelfClaim).
+	Agreements Agreements
+	// AgreementParties (#318): bên nhận thỏa thuận chia sẻ theo bên lập neo (created_by_kind) — gốc lắp ráp cấu hình.
+	AgreementParties map[string]AgreementParty
 	// failAfterWrite (chỉ kiểm thử): lỗi trả sau khi ghi xong mọi dòng của nhận quyền, trước commit.
 	failAfterWrite func() error
 }
@@ -543,6 +547,7 @@ type ClaimInput struct {
 	VerificationRef string // chứng cứ xác minh MST (số văn bản tra cứu, biên bản…)
 	DryRun          bool
 	IdemKey         string
+	agreement       []string // #318: nhóm trường HTX ký chia sẻ (chỉ SelfClaim đặt); nil = không ký
 }
 
 // Party là một phía của chuyển chủ trong vết kiểm toán.
@@ -583,6 +588,8 @@ type ClaimReport struct {
 	} `json:"confirmation"`
 	DataCopied bool       `json:"data_copied"`
 	EventID    *uuid.UUID `json:"event_id,omitempty"`
+	// Agreement (#318): thỏa thuận chia sẻ HTX ký lúc nhận quyền; nil = không ký.
+	Agreement *ClaimAgreement `json:"agreement,omitempty"`
 }
 
 func mustJSON(v any) json.RawMessage {
@@ -747,11 +754,19 @@ func (s *Service) claim(ctx context.Context, p authz.Principal, id uuid.UUID, in
 			return ErrClaimConflict.With("conflict_report", rep)
 		}
 		now := s.Clock.Now()
+		agreementRef := a.AgreementRef
+		var party AgreementParty
+		if in.agreement != nil {
+			if rep.Agreement, party, err = s.newAgreement(a, in.agreement, now); err != nil {
+				return err
+			}
+			agreementRef = &rep.Agreement.AgreementRef
+		}
 		evID := ids.New()
 		rep.EventID = &evID
 		ev := store.Event{ID: evID, TenantID: p.TenantID, AnchorID: id, Action: "claimed", AnchorKey: a.AnchorKey, MST: a.MST,
 			CreatedByKind: a.CreatedByKind, ProvisionalOrgRef: a.ProvisionalOrgRef, OrgRef: target, HTXAccountRef: &in.AccountRef,
-			VerificationRef: &vref, AgreementRef: a.AgreementRef, Details: mustJSON(rep), EventTime: now, ActorRef: p.ActorRef, IdemKey: idem}
+			VerificationRef: &vref, AgreementRef: agreementRef, Details: mustJSON(rep), EventTime: now, ActorRef: p.ActorRef, IdemKey: idem}
 		seq, err := store.InsertEvent(ctx, tx, ev)
 		if err != nil {
 			return err
@@ -770,8 +785,16 @@ func (s *Service) claim(ctx context.Context, p authz.Principal, id uuid.UUID, in
 				return err
 			}
 		}
-		if err := store.SetClaimed(ctx, tx, id, target, in.AccountRef, p.ActorRef, now, evID, seq); err != nil {
+		if err := store.SetClaimed(ctx, tx, id, target, in.AccountRef, p.ActorRef, agreementRef, now, evID, seq); err != nil {
 			return err
+		}
+		if rep.Agreement != nil {
+			// ADR-0061 mục 2 bước 4: HTX ký → cấp quyền htx_profile cho bên nhận, cùng giao dịch với dòng sổ claimed.
+			if err := s.Agreements.GrantAgreementTx(ctx, tx, AgreementGrant{GrantID: rep.Agreement.GrantID, Grantor: p.TenantID,
+				Grantee: party.Tenant, PurposeCode: party.PurposeCode, Subject: target, Proposer: a.CreatedBy, Actor: p.ActorRef, AgreementRef: rep.Agreement.AgreementRef,
+				FieldGroups: rep.Agreement.FieldGroups, At: now, IdemKey: "htx-agreement:" + id.String()}); err != nil {
+				return err
+			}
 		}
 		// ADR-0061 mục 2 bước 3: đúng một sự kiện mỗi neo — cùng giao dịch với khóa nhận quyền (gọi lại trả ở trên).
 		if err := outbox.Enqueue(ctx, tx, outbox.Event{ID: ids.New(), TenantID: p.TenantID, Type: partyport.EventHTXAnchorClaimed,

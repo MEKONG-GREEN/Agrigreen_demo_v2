@@ -8,7 +8,8 @@
 //	AG_MKG_DB_URL        URL gốc tới database cụm mkg (host, cổng, sslmode) — vai và mật khẩu ghép theo module
 //	AG_DB_PASSWORD_<VAI> hoặc AG_DB_APP_PASSWORD
 //	AG_DB_VIA_PGBOUNCER  =1 khi đi qua PgBouncer transaction mode
-//	AG_OIDC_ISSUER, AG_OIDC_AUDIENCE, AG_OIDC_JWKS_URL (tùy chọn) — như api-platform
+//	AG_OIDC_ISSUER, AG_OIDC_AUDIENCE, AG_OIDC_JWKS_URL (tùy chọn) — như api-platform; AG_OIDC_AUDIENCE là audience
+//	                     riêng agrigreen-api-internal của hệ MKG (#333), khác agrigreen-api của api-platform
 //	AG_OTLP_ENDPOINT     bật OpenTelemetry (ADR-0013)
 //	AG_MKG_JOBS          job định kỳ: all | none | danh sách (hub_capacity_daily, fieldops_htx_responses,
 //	                     fieldops_harvest_dates, fieldops_directory, fieldops_directory_feed, fieldops_bilateral, logistics_alerts,

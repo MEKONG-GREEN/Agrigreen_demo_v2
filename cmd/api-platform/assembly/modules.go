@@ -2,10 +2,13 @@ package assembly
 
 import (
 	"context"
+	"errors"
 	mdport "github.com/MEKONG-GREEN/Agrigreen_demo_v2/internal/platform/masterdata/port"
 	reportsport "github.com/MEKONG-GREEN/Agrigreen_demo_v2/internal/platform/reports/port"
 	"log/slog"
 	"os"
+	"slices"
+	"strings"
 
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
@@ -34,6 +37,7 @@ import (
 	metricsport "github.com/MEKONG-GREEN/Agrigreen_demo_v2/internal/platform/metrics/port"
 	"github.com/MEKONG-GREEN/Agrigreen_demo_v2/internal/platform/mrv"
 	"github.com/MEKONG-GREEN/Agrigreen_demo_v2/internal/platform/notify"
+	notifyport "github.com/MEKONG-GREEN/Agrigreen_demo_v2/internal/platform/notify/port"
 	"github.com/MEKONG-GREEN/Agrigreen_demo_v2/internal/platform/party"
 	"github.com/MEKONG-GREEN/Agrigreen_demo_v2/internal/platform/reports"
 	"github.com/MEKONG-GREEN/Agrigreen_demo_v2/internal/platform/simulation"
@@ -177,6 +181,17 @@ func Build(ctx context.Context, open PoolOpener, clk clock.Clock, ext External) 
 		return Modules{}, pools, err
 	}
 	pty := party.New(unit, clk, party.Deps{AdminUnits: md.AdminUnits(), Vault: ext.Vault, Menus: menus, NavigationPolicy: menuCatalog.NavigationPolicy()})
+	// #318 (ADR-0061 mục 2 bước 4): HTX tự nhận quyền neo do App KN lập (/v1/htx-claim) được hỏi ký thỏa thuận chia sẻ hồ sơ
+	// HTX cho tenant App KN (AG_KN_TENANT_ID; rỗng → ký trả 503, nhận quyền không ký vẫn chạy).
+	knTenant := uuid.Nil
+	if v := strings.TrimSpace(os.Getenv("AG_KN_TENANT_ID")); v != "" {
+		id, err := uuid.Parse(v)
+		if err != nil || id == uuid.Nil {
+			return Modules{}, pools, errors.New("AG_KN_TENANT_ID không phải UUID hợp lệ")
+		}
+		knTenant = id
+	}
+	pty.UseClaimAgreement("kn", party.ClaimAgreement{Tenant: knTenant, PurposeCode: "khuyen-nong", RefPrefix: "TTCS-KN", Label: "App Khuyến nông"})
 	wf := wireWorkflow(unit, clk, md, pty) // W6.1: cap/workflow cho duyệt tham số, cấp quyền (r_workflow, W2.6: cùng pool đơn vị)
 
 	g := geo.New(unit, clk, geo.Deps{Scope: pty.ScopeResolver(), Params: md.Params(), AdminUnits: md.AdminUnits(),
@@ -556,4 +571,24 @@ func dlqDepthFromEnv() func(context.Context) (map[string]int64, error) {
 		return nil
 	}
 	return func(ctx context.Context) (map[string]int64, error) { return inbox.DLQDepth(ctx, nil, u) }
+}
+
+// Mẫu thông báo của các hệ HTX (pf/cooperative), MKG (pf/cropcycle), CGH (pf/mechanization) đăng ký qua pf/notify
+// (NDC-MKG-NOTIFY-REG, báo cáo #324 D-05): lõi không import port của hệ. Ghép ở tệp này (gốc lắp ráp đã nối ba hệ) để
+// notify_consumers.go không ghép thêm hệ. Thứ tự HTX trước MKG giữ thứ tự sự kiện của nhóm pf.notify.cropcycle.
+func systemNotificationConsumers() []notifyport.ConsumerRegistration {
+	return []notifyport.ConsumerRegistration{cooperative.NotificationConsumers(), cropcycle.NotificationConsumers(), mechanization.NotificationConsumers()}
+}
+
+func systemNotificationRenderers() []notifyport.EventRendererRegistration {
+	return slices.Concat(cooperative.NotificationRenderers(), cropcycle.NotificationRenderers(), mechanization.NotificationRenderers())
+}
+
+// systemNotificationBuilders: staff là danh bạ cán bộ nhận thông báo nông hộ (nil → thông báo chủ đề theo xã).
+func systemNotificationBuilders(staff notifyport.StaffDirectory) []notifyport.EventBuilderRegistration {
+	return cooperative.NotificationBuilders(staff)
+}
+
+func systemNotificationKinds() []notifyport.KindRegistration {
+	return []notifyport.KindRegistration{cooperative.NotificationKinds(), cropcycle.NotificationKinds(), mechanization.NotificationKinds()}
 }

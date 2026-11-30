@@ -225,11 +225,11 @@ func SetMST(ctx context.Context, tx pgx.Tx, id uuid.UUID, mst string, ev uuid.UU
 	return classify(err)
 }
 
-// SetClaimed cập nhật bảng chiếu sau claimed.
-func SetClaimed(ctx context.Context, tx pgx.Tx, id, org, account, by uuid.UUID, at time.Time, ev uuid.UUID, seq int64) error {
+// SetClaimed cập nhật bảng chiếu sau claimed (agreement: mã thỏa thuận của dòng sổ claimed).
+func SetClaimed(ctx context.Context, tx pgx.Tx, id, org, account, by uuid.UUID, agreement *string, at time.Time, ev uuid.UUID, seq int64) error {
 	_, err := tx.Exec(ctx, `UPDATE pf_party.htx_anchor SET status = 'claimed', org_ref = $2, htx_account_ref = $3, claimed_by = $4,
-	    claimed_at = $5, last_event_id = $6, last_seq = $7, updated_at = now()
-	  WHERE anchor_id = $1`, id, org, account, by, at.UTC(), ev, seq)
+	    claimed_at = $5, last_event_id = $6, last_seq = $7, agreement_ref = $8, updated_at = now()
+	  WHERE anchor_id = $1`, id, org, account, by, at.UTC(), ev, seq, agreement)
 	return classify(err)
 }
 

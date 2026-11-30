@@ -23,33 +23,40 @@ func cloneConsumer(c Consumer) Consumer {
 	return c
 }
 
-// Base subscriptions are capability-owned. Extensions can only add source-event subscriptions.
+// Base subscriptions are capability-owned. Extensions can only add source-event subscriptions: a new
+// group, or more events in an existing group (native or registered) of the same name AND order, so the
+// deployed queue catalog keeps its names when an owner system registers events (NDC-MKG-NOTIFY-REG).
 func newConsumerRegistry(base []orderedConsumer, registrations []port.ConsumerRegistration) *consumerRegistry {
 	result := map[string]orderedConsumer{}
-	nativeNames, nativeOrders, nativeEvents := map[string]bool{}, map[int]bool{}, map[string]bool{}
+	nativeEvents := map[string]bool{}
 	for _, sp := range base {
 		c := sp.consumer
 		if _, ok := result[c.Name]; ok {
 			panic("notify: duplicate base consumer " + c.Name)
 		}
 		result[c.Name] = orderedConsumer{order: sp.order, consumer: cloneConsumer(c)}
-		nativeNames[c.Name], nativeOrders[sp.order] = true, true
 		for _, e := range c.Events {
 			nativeEvents[e] = true
 		}
 	}
-	seen := map[string]bool{}
 	for _, registration := range registrations {
 		for _, d := range registration.Definitions {
-			if nativeNames[d.Name] || nativeOrders[d.Order] || seen[d.Name] {
-				panic("notify: duplicate or reserved consumer " + d.Name)
-			}
 			for _, e := range d.Events {
 				if nativeEvents[e] {
 					panic("notify: reserved consumer event " + e)
 				}
 			}
-			seen[d.Name] = true
+			if len(d.Events) == 0 {
+				panic("notify: invalid consumer " + d.Name)
+			}
+			if prev, ok := result[d.Name]; ok {
+				if prev.order != d.Order {
+					panic("notify: duplicate or reserved consumer " + d.Name)
+				}
+				prev.consumer.Events = append(prev.consumer.Events, d.Events...)
+				result[d.Name] = prev
+				continue
+			}
 			result[d.Name] = orderedConsumer{order: d.Order, consumer: Consumer{Name: d.Name, Events: slices.Clone(d.Events)}}
 		}
 	}

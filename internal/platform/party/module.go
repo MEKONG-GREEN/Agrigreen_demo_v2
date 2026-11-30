@@ -66,15 +66,16 @@ func New(db tenant.Beginner, clk clock.Clock, deps ...Deps) *Module {
 	kn := &app.KN{DB: db, Clock: clk, Reg: reg, NavigationPolicy: d.NavigationPolicy, Menus: d.Menus}
 	mods := &app.Modules{DB: db, Clock: clk, Names: func() port.ActorNames { return kn.Names }}
 	kn.Modules = mods
+	share := &app.Sharing{DB: db, Clock: clk, Vault: d.Vault}
 	return &Module{
 		db:        db,
 		svc:       &app.Service{DB: db, Clock: clk},
 		reg:       reg,
-		share:     &app.Sharing{DB: db, Clock: clk, Vault: d.Vault},
+		share:     share,
 		kn:        kn,
 		mods:      mods,
 		transfers: app.NewTransfers(db, clk, d.Transfers),
-		anchor:    &anchorapp.Service{DB: db, Clock: clk, Creator: reg},
+		anchor:    &anchorapp.Service{DB: db, Clock: clk, Creator: reg, Agreements: share}, // #318: thỏa thuận chia sẻ HTX → KN
 	}
 }
 
@@ -167,6 +168,19 @@ func (m *Module) UseCoopProfiles(p port.CoopProfiles) {
 // UseSharedHTX (#317) nối dữ liệu hệ HTX (pf/cooperative) cho hợp đồng đọc hồ sơ HTX dùng chung GET
 // /v1/shared/htx-profiles — lõi chỉ gác bằng cấp quyền htx_profile. Thiếu → 503 party.dependency_unavailable.
 func (m *Module) UseSharedHTX(d port.SharedHTXData) { m.share.HTX = d }
+
+// ClaimAgreement là bên nhận thỏa thuận chia sẻ hồ sơ HTX theo bên lập neo (#318).
+type ClaimAgreement = anchorapp.AgreementParty
+
+// UseClaimAgreement (#318) đặt bên nhận thỏa thuận chia sẻ khi HTX tự nhận quyền neo do createdBy (created_by_kind) lập:
+// màn nhận quyền hỏi ký, ký → cấp quyền htx_profile cho p.Tenant. Bên lập không đặt → không hỏi ký; p.Tenant rỗng → ký trả
+// 503 cooperative.htx_anchor_agreement_unavailable.
+func (m *Module) UseClaimAgreement(createdBy string, p ClaimAgreement) {
+	if m.anchor.AgreementParties == nil {
+		m.anchor.AgreementParties = map[string]anchorapp.AgreementParty{}
+	}
+	m.anchor.AgreementParties[createdBy] = p
+}
 
 // ScopeResolver cho module khác tính phạm vi theo cây phân cấp (qua port, ADR-0009).
 func (m *Module) ScopeResolver() port.ScopeResolver { return m.reg }

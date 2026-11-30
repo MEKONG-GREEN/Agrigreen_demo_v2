@@ -60,6 +60,13 @@ class MockApiServer {
   /// Danh mục masterdata (GET /v1/masterdata/catalogs/{catalog}).
   final masterdata = <String, List<Map<String, Object?>>>{};
 
+  /// #318: màn nhận quyền của quản lý HTX (`GET /v1/htx-claim`); null → 404.
+  /// `POST /v1/htx-claim` (MST khác neo → 422 cooperative.htx_anchor_mst_mismatch;
+  /// ký → một cấp quyền đang hiệu lực) và `POST /v1/htx-claim/grants/{id}/revoke`
+  /// cập nhật bản này. [htxClaimCalls]: (path, Idempotency-Key, thân).
+  Map<String, Object?>? htxClaim;
+  final htxClaimCalls = <(String, String, Map<String, Object?>)>[];
+
   /// Thay đổi chiều xuống chưa gửi (mỗi thay đổi một version tăng dần).
   final _changes = <Map<String, Object?>>[];
 
@@ -237,6 +244,9 @@ class MockApiServer {
           'size': blob.length,
         });
       }
+      if (path.startsWith('/v1/htx-claim')) {
+        return await _htxClaim(req, path, idem, body);
+      }
       if (req.method == 'POST' &&
           (path.startsWith('/v1/notifications') ||
               path.startsWith('/v1/extension/directives/') ||
@@ -251,6 +261,61 @@ class MockApiServer {
     } catch (e) {
       return await _problem(req, 500, 'internal_error');
     }
+  }
+
+  Future<void> _htxClaim(
+    HttpRequest req,
+    String path,
+    String? idem,
+    Uint8List body,
+  ) async {
+    final st = htxClaim;
+    if (st == null) {
+      return _problem(req, 404, 'cooperative.htx_anchor_not_found');
+    }
+    if (req.method == 'GET' && path == '/v1/htx-claim') {
+      return _json(req, 200, st);
+    }
+    if (req.method != 'POST') return _problem(req, 404, 'not_found');
+    if (idem == null) return _problem(req, 400, 'idempotency_key_required');
+    final b = (jsonDecode(utf8.decode(body)) as Map).cast<String, Object?>();
+    htxClaimCalls.add((path, idem, b));
+    final anchor = (st['anchor']! as Map).cast<String, Object?>();
+    final grants = (st['grants']! as List).cast<Map<String, Object?>>();
+    if (path == '/v1/htx-claim') {
+      if (b['mst'] != anchor['mst']) {
+        return _problem(req, 422, 'cooperative.htx_anchor_mst_mismatch');
+      }
+      anchor
+        ..['status'] = 'claimed'
+        ..['confirmation_status'] = 'confirmed'
+        ..['confirmation_label'] = 'Đã xác nhận';
+      (st['agreement']! as Map)['offered'] = false;
+      final a = (b['agreement']! as Map).cast<String, Object?>();
+      if (a['accepted'] == true) {
+        grants.add({
+          'grant_id': 'g-${grants.length + 1}',
+          'status': 'active',
+          'field_groups': a['field_groups'],
+          'agreement_ref': 'TTCS-KN/${anchor['mst']}/20261130',
+          'purpose_code': 'khuyen-nong',
+          'valid_from': '2026-11-30T00:00:00Z',
+          'valid_to': '2031-11-30T00:00:00Z',
+          'approved_at': '2026-11-30T00:00:00Z',
+          'revoked_at': null,
+          'revoke_reason': null,
+        });
+      }
+      return _json(req, 200, {'anchor_id': anchor['anchor_id']});
+    }
+    final m = RegExp(r'^/v1/htx-claim/grants/([^/]+)/revoke$').firstMatch(path);
+    final g = grants.where((x) => x['grant_id'] == m?.group(1)).firstOrNull;
+    if (g == null) return _problem(req, 404, 'party.share_grant_not_found');
+    g
+      ..['status'] = 'revoked'
+      ..['revoked_at'] = '2026-11-30T01:00:00Z'
+      ..['revoke_reason'] = b['reason'];
+    return _json(req, 200, g);
   }
 
   static Future<Uint8List> _readAll(HttpRequest req) async {
@@ -280,6 +345,40 @@ class MockApiServer {
     await req.response.close();
   }
 }
+
+/// Trạng thái ban đầu của màn nhận quyền (neo HTX tạm do App KN lập).
+Map<String, Object?> htxClaimSeed() => {
+  'anchor': {
+    'anchor_id': '01920000-0000-7000-8000-000000031801',
+    'anchor_key': '1800318002',
+    'mst': '1800318002',
+    'temporary': false,
+    'status': 'provisional',
+    'created_by': 'kn',
+    'org_ref': '01920000-0000-7000-8000-0000000000c1',
+    'agreement_ref': null,
+    'confirmation_status': 'unconfirmed',
+    'confirmation_label': 'Chưa xác nhận',
+    'claimed_at': null,
+  },
+  'agreement': {
+    'offered': true,
+    'grantee_label': 'App Khuyến nông',
+    'purpose_code': 'khuyen-nong',
+    'template': [
+      {'field_group': 'profile', 'group': 1, 'default': true, 'label': ''},
+      {'field_group': 'production', 'group': 2, 'default': true, 'label': ''},
+      {
+        'field_group': 'representative',
+        'group': 3,
+        'default': false,
+        'label': '',
+      },
+      {'field_group': 'plots', 'group': 3, 'default': false, 'label': ''},
+    ],
+  },
+  'grants': <Map<String, Object?>>[],
+};
 
 /// Tách multipart/form-data thành tên phần → bytes (đủ cho kiểm thử).
 Map<String, Uint8List> parseMultipart(Uint8List body, String boundary) {

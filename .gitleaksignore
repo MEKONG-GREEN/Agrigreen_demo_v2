@@ -70,3 +70,7 @@ e6b50acee68dbfc3b0640fe1e95ec9a8d76bf149:docs/kn/gia-dinh/KNSPLIT-2-MDCATALOG-A.
 # Nonce Idempotency-Key của fixture mock, không phải thông tin xác thực; Claude review #213.
 266ef5b0574f2f505cff11bf4be392dfbb574dc3:apps/web-ops/src/kn/hrm/plan-adjustments/numeric-boundary.test.tsx:generic-api-key:20
 266ef5b0574f2f505cff11bf4be392dfbb574dc3:apps/web-ops/src/kn/hrm/plan-adjustments/routes.test.tsx:generic-api-key:33
+
+# #333 (30/11/2026): chú thích "AG_OIDC_AUDIENCE=agrigreen-api" — tên audience OIDC công khai, không phải khoá.
+# Câu chú thích đã đổi ở commit sau để không còn dạng KEY=giá-trị.
+1b2049be82f016dcdf2d2c5ba7cfe6d4120159d6:cmd/api-platform/realm_mkg_audience_test.go:generic-api-key:122

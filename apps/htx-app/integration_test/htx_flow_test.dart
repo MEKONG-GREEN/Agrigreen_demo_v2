@@ -294,6 +294,24 @@ void main() {
           Uint8List.fromList(sk.asTypedList),
         );
         expect(img.decodeJpg(plain), isNotNull);
+
+        // #318: nhận quyền HTX + thỏa thuận chia sẻ qua HTTP thật trên thiết bị.
+        server.htxClaim = htxClaimSeed();
+        await s.claim.claim(
+          mst: '1800318002',
+          sign: true,
+          groups: ['profile', 'production'],
+        );
+        var claim = await s.claim.load();
+        expect(claim.claimed, isTrue);
+        expect(claim.grants.single.fieldGroups, ['profile', 'production']);
+        expect(server.htxClaimCalls.single.$2, startsWith('htx-claim:'));
+        await s.claim.revoke(
+          claim.grants.single.grantId,
+          'HTX dừng chia sẻ với KN',
+        );
+        claim = await s.claim.load();
+        expect(claim.grants.single.active, isFalse);
       } finally {
         await server.close();
       }

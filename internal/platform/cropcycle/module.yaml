@@ -9,6 +9,7 @@ version: 2.0.0
 depends:
   pf/apiclient: ">=1.0 <2"
   pf/cooperative: ">=1.0 <2"
+  pf/notify: ">=1.0 <2"
   pf/party: ">=2.0 <3"
   pf/sync: ">=1.0 <2"
 provides:

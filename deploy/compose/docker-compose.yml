@@ -351,6 +351,9 @@ services:
       AG_INTERNAL_CLIENT_NAMES: optimizer
       # Điểm kiểm soát xuất (ADR-0024): observe (ĐTK 1) | enforce (Phase K) — đặt AG_EGRESS_MODE trong .env.
       AG_EGRESS_MODE: ${AG_EGRESS_MODE:-observe}
+      # #318 (ADR-0061 mục 2 bước 4): tenant App Khuyến nông — bên nhận cấp quyền khi HTX ký thỏa thuận chia sẻ lúc tự nhận
+      # quyền (POST /v1/htx-claim). Rỗng → ký thỏa thuận trả 503, nhận quyền không ký vẫn chạy.
+      AG_KN_TENANT_ID: ${AG_KN_TENANT_ID:-}
       # Admin API cấp khóa API cần pepper (ADR-0022 mục 4); rỗng khi chưa chạy hồ sơ phasek.
       AG_APIKEY_PEPPER_V1: ${AG_APIKEY_PEPPER_V1:-}
       AG_APIKEY_PEPPER_CURRENT: "1"
@@ -370,6 +373,9 @@ services:
       keycloak: { condition: service_healthy }
     environment:
       <<: [*otel-env, *oidc-env]
+      # Audience riêng của API nội bộ MKG (#333, D-41): chỉ token client MKG (scope agrigreen-mkg-claims) vào được;
+      # token aud agrigreen-api của lõi bị 401, và api-platform từ chối token MKG.
+      AG_OIDC_AUDIENCE: agrigreen-api-internal
       AG_HTTP_ADDR: ":8081"
       AG_ADMIN_HTTP_ADDR: ":8083"
       AG_MKG_DB_URL: postgres://pgbouncer:6432/?sslmode=disable

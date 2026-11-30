@@ -861,6 +861,53 @@ jobs:
           done
           test "$(curl -s -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $(admtok)" "$kc/admin/realms/agrigreen/users/$cm")" = 404
           test "$(curl -s -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $(admtok)" "$kc/admin/realms/htx/users/$kn")" = 404
+      - name: Audience riêng của api-internal (issue 333) — token client MKG chỉ vào api-internal, token web-ops chỉ vào api-platform
+        run: |
+          set -eu
+          kc=http://127.0.0.1:8180
+          pw=$(sed -n 's/^KEYCLOAK_ADMIN_PASSWORD=//p' deploy/compose/.env | tr -d "'\"")
+          admtok() {
+            curl -fsS --data-urlencode grant_type=password --data-urlencode client_id=admin-cli --data-urlencode username=admin \
+              --data-urlencode "password=$pw" "$kc/realms/master/protocol/openid-connect/token" | jq -r .access_token
+          }
+          get() { curl -fsS -H "Authorization: Bearer $(admtok)" "$kc/admin/realms/$1"; }
+          claims() { echo "$1" | cut -d. -f2 | tr '_-' '/+' | awk '{n = length($0) % 4; if (n == 2) $0 = $0 "=="; else if (n == 3) $0 = $0 "="; print}' | base64 -d; }
+          code() { curl -s -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $1" "http://127.0.0.1:$2"; }
+          # Hai client PKCE không có direct grant: chỉ trong CI bật tạm để lấy token thật của chính client đó.
+          ropc() {
+            c=$(get "agrigreen/clients?clientId=$1" | jq -r '.[0].id')
+            get "agrigreen/clients/$c" | jq --argjson v "$2" '.directAccessGrantsEnabled = $v' |
+              curl -fsS -X PUT -H "Authorization: Bearer $(admtok)" -H 'Content-Type: application/json' -d @- "$kc/admin/realms/agrigreen/clients/$c"
+          }
+          login() {
+            curl -fsS --data-urlencode grant_type=password --data-urlencode "client_id=$1" --data-urlencode username=ci-mkg-aud \
+              --data-urlencode "password=$upw" "$kc/realms/agrigreen/protocol/openid-connect/token" | jq -r .access_token
+          }
+          # Một người dùng realm agrigreen (vai hub_operator, tenant ngẫu nhiên) đăng nhập qua cả hai client: cùng sub.
+          upw=$(head -c 24 /dev/urandom | base64 | tr -dc 'A-Za-z0-9' | head -c 20)Aa9
+          uid=$(cat /proc/sys/kernel/random/uuid)
+          tid=$(cat /proc/sys/kernel/random/uuid)
+          jq -n --arg id "$uid" --arg p "$upw" --arg t "$tid" '{ifResourceExists: "FAIL", users: [{id: $id, username: "ci-mkg-aud", enabled: true,
+              emailVerified: false, attributes: {tenant_id: [$t]}, credentials: [{type: "password", value: $p, temporary: false}],
+              realmRoles: ["hub_operator", "default-roles-agrigreen"]}]}' |
+            curl -fsS -X POST -H "Authorization: Bearer $(admtok)" -H 'Content-Type: application/json' -d @- \
+              "$kc/admin/realms/agrigreen/partialImport" | jq -e '.added == 1' > /dev/null
+          ropc agrigreen-web-internal true
+          ropc agrigreen-web-ops true
+          mt=$(login agrigreen-web-internal)
+          ot=$(login agrigreen-web-ops)
+          ropc agrigreen-web-internal false
+          ropc agrigreen-web-ops false
+          # aud: token MKG chỉ agrigreen-api-internal, token web-ops chỉ agrigreen-api; sub là id người dùng ở cả hai.
+          auds() { claims "$1" | jq -r '[.aud] | flatten | map(select(startswith("agrigreen-"))) | sort | join(",")'; }
+          test "$(auds "$mt")" = "agrigreen-api-internal"
+          test "$(auds "$ot")" = "agrigreen-api"
+          test "$(claims "$mt" | jq -r .sub)" = "$uid"
+          test "$(claims "$ot" | jq -r .sub)" = "$uid"
+          for c in "$mt 8080/v1/me 401" "$mt 8081/v1/hub/facilities 200" "$mt 8082/v1/accounts/users 401" \
+                   "$ot 8080/v1/me 200" "$ot 8081/v1/hub/facilities 401"; do
+            set -- $c; r=$(code "$1" "$2"); echo "$([ "$1" = "$mt" ] && echo web-internal || echo web-ops) :$2 → $r"; test "$r" = "$3"
+          done
       - name: Internal API (mTLS) và optimizer
         run: |
           set -eu

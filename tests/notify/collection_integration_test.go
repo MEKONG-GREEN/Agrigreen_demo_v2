@@ -33,7 +33,7 @@ func TestCollectionNotifications_RB6_BuySide(t *testing.T) {
 	for _, n := range in {
 		kinds[n["kind"]] = n
 	}
-	s, st := kinds[port.KindCollectionSchedule], kinds[port.KindCollectionStatement]
+	s, st := kinds[ccport.KindCollectionSchedule], kinds[ccport.KindCollectionStatement]
 	if s == nil || st == nil || s["deep_link"] != "/htx/thu-gom" || !strings.Contains(s["body"].(string), "01/10/2026") ||
 		!strings.Contains(st["title"].(string), "cần xác nhận lại") || !strings.Contains(st["body"].(string), "120 cuộn") {
 		t.Fatalf("nội dung thông báo: %v", in)

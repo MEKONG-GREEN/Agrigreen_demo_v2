@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -21,6 +22,9 @@ import (
 	extport "github.com/MEKONG-GREEN/Agrigreen_demo_v2/internal/kn/extension/port"
 	"github.com/MEKONG-GREEN/Agrigreen_demo_v2/internal/kn/price"
 	contentport "github.com/MEKONG-GREEN/Agrigreen_demo_v2/internal/platform/content/port"
+	"github.com/MEKONG-GREEN/Agrigreen_demo_v2/internal/platform/cooperative"
+	"github.com/MEKONG-GREEN/Agrigreen_demo_v2/internal/platform/cropcycle"
+	"github.com/MEKONG-GREEN/Agrigreen_demo_v2/internal/platform/mechanization"
 	"github.com/MEKONG-GREEN/Agrigreen_demo_v2/internal/platform/notify"
 	"github.com/MEKONG-GREEN/Agrigreen_demo_v2/internal/platform/notify/port"
 	partyport "github.com/MEKONG-GREEN/Agrigreen_demo_v2/internal/platform/party/port"
@@ -74,7 +78,8 @@ func newFixture(t *testing.T) *fixture {
 	// ADR-0028 (W2.3): module chạy trên vai đăng nhập app_platform (NOINHERIT) — chỉ chạm pf_notify sau SET LOCAL ROLE r_notify.
 	appPool := env.Pool(t, migrations.PF, dbadmin.AppPlatform)
 	f.appDB = db.ForModule(appPool, notify.DBModule)
-	f.mod = notify.New(appPool, f.clk, notify.Deps{Kinds: []port.KindRegistration{extension.NotificationKinds(), price.NotificationKinds()}, Digests: []port.DigestRegistration{extension.NotificationDigest()}, Builders: append(append(price.NotificationBuilders(f.desk), extension.TaskNotificationBuilders(f.staff)...), extension.DirectiveNotificationBuilders(f.staff, fakeUnits{})...), Renderers: extension.NotificationRenderers(), Consumers: []port.ConsumerRegistration{extension.NotificationConsumers(), price.NotificationConsumers()}, Scope: f.scope, Devices: f.devices, Staff: f.staff, Units: fakeUnits{}, Pusher: f.pusher,
+	// NDC-MKG-NOTIFY-REG: mẫu thông báo HTX/MKG/CGH do hệ chủ đăng ký (như gốc lắp ráp).
+	f.mod = notify.New(appPool, f.clk, notify.Deps{Kinds: []port.KindRegistration{extension.NotificationKinds(), price.NotificationKinds(), cooperative.NotificationKinds(), cropcycle.NotificationKinds(), mechanization.NotificationKinds()}, Digests: []port.DigestRegistration{extension.NotificationDigest()}, Builders: slices.Concat(price.NotificationBuilders(f.desk), extension.TaskNotificationBuilders(f.staff), extension.DirectiveNotificationBuilders(f.staff, fakeUnits{}), cooperative.NotificationBuilders(f.staff)), Renderers: slices.Concat(extension.NotificationRenderers(), cooperative.NotificationRenderers(), cropcycle.NotificationRenderers(), mechanization.NotificationRenderers()), Consumers: []port.ConsumerRegistration{extension.NotificationConsumers(), price.NotificationConsumers(), cooperative.NotificationConsumers(), cropcycle.NotificationConsumers(), mechanization.NotificationConsumers()}, Scope: f.scope, Devices: f.devices, Staff: f.staff, Units: fakeUnits{}, Pusher: f.pusher,
 		Emails: f.emails, EmailMailer: f.mailer, LinkBase: "https://kn.example.vn",
 		Log: slog.New(slog.NewTextHandler(f.logs, nil))})
 	ops := env.Pool(t, migrations.PF, "platform_api")

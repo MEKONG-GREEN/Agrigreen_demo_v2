@@ -168,6 +168,89 @@ paths:
         "503": {$ref: "#/components/responses/Problem"}
 
   # FN-XA-03.04 — Máy móc HTX (khai báo số lượng theo loại máy). Cấp Tỉnh/Quốc gia ghi → 403 mechanization.read_only.
+# @ag-order: 258
+  /v1/htx-claim:
+    get:
+      summary: "Người dùng HTX (coop_manager, #318): neo HTX của Nút mình, mẫu thỏa thuận chia sẻ cho KN, cấp quyền theo thỏa thuận"
+      description: |
+        ADR-0061 mục 2 bước 2, 4, 6; phụ lục A. Nút = org_ref của token (realm htx hoặc agrigreen). Nút chưa có neo → 404.
+        agreement.offered = true khi bên lập neo có bên nhận thỏa thuận (gốc lắp ráp: neo do App KN lập → tenant App KN) và
+        neo chưa nhận quyền. Mẫu: nhóm 1–2 chọn sẵn, mục nhóm 3 HTX tích riêng; nhóm 0 (định danh) luôn có với bên lập neo nên
+        không nằm trong mẫu. grants: mọi cấp quyền hồ sơ HTX (htx_profile) của Nút.
+      operationId: getHTXClaim
+      tags: [party]
+      responses:
+        "200": {description: Màn nhận quyền, content: {application/json: {schema: {$ref: "#/components/schemas/HTXClaimState"}}}}
+        "403": {$ref: "#/components/responses/Problem"}
+        "404": {description: "cooperative.htx_anchor_not_found", $ref: "#/components/responses/Problem"}
+    post:
+      summary: "Người dùng HTX (coop_manager, #318): nhận quyền neo theo mã số thuế, ký thỏa thuận chia sẻ cho KN"
+      description: |
+        Gọi sổ định danh ở lõi (quy tắc ADR-0052: một lần mỗi neo, lũy đẳng, bên thua 409). Tài khoản coop_manager đã kích hoạt
+        trên Nút của neo + MST nhập khớp MST neo là chứng cứ xác minh. agreement.accepted = true → CÙNG giao dịch ghi
+        agreement_ref (TTCS-KN/MST/yyyymmdd) vào dòng sổ claimed và tạo share_grant htx_profile cho tenant App KN
+        (purpose_code khuyen-nong, basis_ref = agreement_ref, field_groups theo HTX chọn); bên lập neo không có thỏa thuận
+        (vd MKG) → 422 cooperative.htx_anchor_agreement_not_offered; chưa cấu hình tenant App KN (AG_KN_TENANT_ID) → 503
+        cooperative.htx_anchor_agreement_unavailable (không nhận quyền). Không ký → chỉ nhận quyền, KN chỉ có nhóm 0.
+      operationId: claimHTXSelf
+      tags: [party]
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [mst, agreement]
+              properties:
+                mst: {type: string, description: "Mã số thuế HTX (khoảng trắng/gạch được chuẩn hóa)"}
+                agreement:
+                  type: object
+                  additionalProperties: false
+                  required: [accepted]
+                  properties:
+                    accepted: {type: boolean, description: "HTX ký thỏa thuận chia sẻ cho KN"}
+                    field_groups:
+                      type: array
+                      description: "Nhóm trường đồng ý chia sẻ (≥ 1 khi ký; rỗng khi không ký)"
+                      items: {type: string, enum: [profile, production, representative, plots]}
+      responses:
+        "200": {description: Báo cáo nhận quyền, content: {application/json: {schema: {$ref: "#/components/schemas/HTXSelfClaimReport"}}}}
+        "400": {description: "idempotency_key_required", $ref: "#/components/responses/Problem"}
+        "403": {$ref: "#/components/responses/Problem"}
+        "404": {description: "cooperative.htx_anchor_not_found", $ref: "#/components/responses/Problem"}
+        "409": {description: "cooperative.htx_anchor_already_claimed | cooperative.htx_anchor_claim_conflict", $ref: "#/components/responses/Problem"}
+        "422": {description: "validation_failed | cooperative.htx_anchor_mst_mismatch | cooperative.htx_anchor_mst_required | cooperative.htx_anchor_agreement_not_offered", $ref: "#/components/responses/Problem"}
+        "503": {description: "cooperative.htx_anchor_agreement_unavailable | party.dependency_unavailable", $ref: "#/components/responses/Problem"}
+  /v1/htx-claim/grants/{grant_id}/revoke:
+    post:
+      summary: "Người dùng HTX (coop_manager, #318): thu hồi cấp quyền hồ sơ HTX của Nút mình"
+      description: |
+        ADR-0061 mục 2 bước 6. Lần đọc kế tiếp của KN (GET /v1/shared/htx-profiles) chỉ còn nhóm 0. Cấp quyền của Nút khác
+        → 404. Gọi lại của chính người thu hồi → 200 bản đã thu hồi.
+      operationId: revokeHTXAgreement
+      tags: [party]
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+        - {name: grant_id, in: path, required: true, schema: {type: string, format: uuid}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [reason]
+              properties:
+                reason: {type: string, minLength: 10, maxLength: 500}
+      responses:
+        "200": {description: Đã thu hồi, content: {application/json: {schema: {$ref: "#/components/schemas/HTXAgreementGrant"}}}}
+        "403": {$ref: "#/components/responses/Problem"}
+        "404": {description: "party.share_grant_not_found", $ref: "#/components/responses/Problem"}
+        "409": {description: "party.share_grant_state", $ref: "#/components/responses/Problem"}
+        "422": {$ref: "#/components/responses/Problem"}
 components:
   schemas:
 # @ag-order: 539
@@ -488,3 +571,79 @@ components:
               commune_code: {type: string}
               status: {type: string}
               area_ha: {type: string}
+# @ag-order: 768
+    HTXAgreementGrant:
+      type: object
+      description: "Cấp quyền hồ sơ HTX (htx_profile) của Nút HTX (#318)"
+      required: [grant_id, status, field_groups, agreement_ref, purpose_code, valid_from, valid_to, approved_at, revoked_at, revoke_reason]
+      properties:
+        grant_id: {type: string, format: uuid}
+        status: {type: string, enum: [proposed, active, revoked]}
+        field_groups: {type: array, items: {type: string, enum: [profile, production, representative, plots]}}
+        agreement_ref: {type: string, description: "Mã thỏa thuận (basis_ref)"}
+        purpose_code: {type: string}
+        valid_from: {type: string, format: date-time}
+        valid_to: {type: string, format: date-time}
+        approved_at: {type: [string, "null"], format: date-time}
+        revoked_at: {type: [string, "null"], format: date-time}
+        revoke_reason: {type: [string, "null"]}
+# @ag-order: 768
+    HTXClaimState:
+      type: object
+      required: [anchor, agreement, grants]
+      properties:
+        anchor:
+          type: object
+          required: [anchor_id, anchor_key, mst, temporary, status, created_by, org_ref, agreement_ref, confirmation_status, confirmation_label, claimed_at]
+          properties:
+            anchor_id: {type: string, format: uuid}
+            anchor_key: {type: string}
+            mst: {type: [string, "null"]}
+            temporary: {type: boolean}
+            status: {type: string, enum: [provisional, claimed]}
+            created_by: {type: string, enum: [kn, mkg]}
+            org_ref: {type: string, format: uuid}
+            agreement_ref: {type: [string, "null"]}
+            confirmation_status: {type: string, enum: [confirmed, unconfirmed]}
+            confirmation_label: {type: string, enum: ["Đã xác nhận", "Chưa xác nhận"]}
+            claimed_at: {type: [string, "null"], format: date-time}
+        agreement:
+          type: object
+          required: [offered, grantee_label, purpose_code, template]
+          properties:
+            offered: {type: boolean}
+            grantee_label: {type: [string, "null"], description: "Bên nhận thỏa thuận (vd App Khuyến nông); null = bên lập neo không có thỏa thuận"}
+            purpose_code: {type: [string, "null"]}
+            template:
+              type: array
+              items:
+                type: object
+                required: [field_group, group, default, label]
+                properties:
+                  field_group: {type: string, enum: [profile, production, representative, plots]}
+                  group: {type: integer, enum: [1, 2, 3]}
+                  default: {type: boolean}
+                  label: {type: string}
+        grants: {type: array, items: {$ref: "#/components/schemas/HTXAgreementGrant"}}
+# @ag-order: 768
+    HTXSelfClaimReport:
+      type: object
+      description: "Báo cáo nhận quyền (cùng dạng Admin API) kèm thỏa thuận khi HTX ký"
+      required: [anchor_id, replayed, confirmation]
+      properties:
+        anchor_id: {type: string, format: uuid}
+        replayed: {type: boolean}
+        confirmation:
+          type: object
+          required: [before, after]
+          properties:
+            before: {type: string}
+            after: {type: string}
+        event_id: {type: string, format: uuid}
+        agreement:
+          type: object
+          required: [agreement_ref, grant_id, field_groups]
+          properties:
+            agreement_ref: {type: string}
+            grant_id: {type: string, format: uuid}
+            field_groups: {type: array, items: {type: string, enum: [profile, production, representative, plots]}}

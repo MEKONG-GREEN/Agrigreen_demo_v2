@@ -1,0 +1,11 @@
+{
+  "id": "htx-claim",
+  "source": "./htx-claim",
+  "app": [
+    {
+      "export": "htxClaimRoutes",
+      "order": 59
+    }
+  ],
+  "admin": []
+}
