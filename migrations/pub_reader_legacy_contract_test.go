@@ -253,6 +253,25 @@ func TestLegacyPublishedReaderAccessContract(t *testing.T) {
 	}
 	additions.Access = append(additions.Access, move.Access...)
 	want.Access = slices.DeleteFunc(want.Access, func(a access) bool { return slices.Contains(move.Removed, a) })
+	// NDC-MKG-CROPCYCLE-PUB (#328): view pf_cropcycle_pub.v1_season_event, v1_harvest_declaration (bám OID bảng pf_coop từ
+	// W3.3) chuyển nguyên sang pf_cooperative_pub — vai đã là thành viên r_cooperative_pub đọc được; r_agg, r_metrics thôi
+	// đọc hai view dưới tên pf_cropcycle_pub. Không đổi vai hay membership.
+	ccRaw, err := os.ReadFile("../tests/golden/ndc328-season-harvest-access-moves.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var ccMove struct {
+		snapshot
+		Removed []access
+	}
+	if err := json.Unmarshal(ccRaw, &ccMove); err != nil {
+		t.Fatal(err)
+	}
+	if len(ccMove.Roles) != 0 || len(ccMove.Memberships) != 0 || len(ccMove.Removed) != 4 {
+		t.Fatal("#328 moves view access only")
+	}
+	additions.Access = append(additions.Access, ccMove.Access...)
+	want.Access = slices.DeleteFunc(want.Access, func(a access) bool { return slices.Contains(ccMove.Removed, a) })
 	// #184 adds a new dormant capability role, not a change to any frozen OLD role.
 	// Keep its flags exact and leave Access/Memberships empty: any inherited or
 	// direct published-view grant to r_guestlink must still fail this snapshot.

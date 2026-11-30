@@ -173,7 +173,7 @@ func (a *Agg) Propose(ctx context.Context, j domain.AggJob, requester uuid.UUID)
 		if err != nil {
 			return err
 		}
-		row := store.AggJobRow{ID: id, JobID: j.ID, Version: j.Version, DefHash: j.Hash(), Views: j.SortedViews(),
+		row := store.AggJobRow{ID: id, JobID: j.ID, Version: j.Version, DefHash: domain.JobHash(j), Views: domain.JobViews(j),
 			QuerySQL: strings.TrimSpace(j.Query), Purpose: strings.TrimSpace(j.Purpose), KMin: j.KMin, RequestRef: req.ID,
 			Requester: requester, EventTime: at}
 		if err := store.InsertAggProposal(ctx, tx, a.Governance, row, domain.AggRuleVersion); err != nil {
@@ -261,7 +261,7 @@ func (a *Agg) Run(ctx context.Context, j domain.AggJob, actor uuid.UUID, k int) 
 	}
 	started := a.now()
 	res := AggResult{RunID: ids.New(), JobID: j.ID, Version: j.Version}
-	run := store.AggRunRow{ID: res.RunID, JobID: j.ID, Version: j.Version, DefHash: j.Hash(), StartedAt: started, Actor: actor}
+	run := store.AggRunRow{ID: res.RunID, JobID: j.ID, Version: j.Version, DefHash: domain.JobHash(j), StartedAt: started, Actor: actor}
 
 	floor, err := a.kFloor(ctx, started)
 	if err != nil {

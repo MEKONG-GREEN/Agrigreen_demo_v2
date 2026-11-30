@@ -12,7 +12,6 @@ import (
 	"encoding/json"
 	"errors"
 	"maps"
-	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -25,8 +24,10 @@ import (
 )
 
 // PubSourceModules là các module chủ dữ liệu có nguồn chỉ số trên view _pub (Definition.SourceModule). PA1 (#314):
-// không còn nguồn của Khuyến nông (pf/extension) — metrics không đọc view công bố nào của KN.
-var PubSourceModules = []string{"pf/cropcycle", "pf/mechanization"}
+// không còn nguồn của Khuyến nông (pf/extension) — metrics không đọc view công bố nào của KN. NDC-MKG-CROPCYCLE-PUB
+// (#328): "pf/cropcycle" (cc.season_area_ha, cc.yield_t_per_ha — sổ vụ và sản lượng của hệ HTX) do hệ HTX cài nguồn,
+// gốc lắp ráp nối (Deps.Sources) như "pf/geo" (#322).
+var PubSourceModules = []string{"pf/mechanization"}
 
 // PubSource là port.Source + port.ScopeLister trên view _pub của một module chủ dữ liệu; AsOfAt tính với mốc
 // recorded_at tường minh (kiểm thử "bản ghi ghi nhận muộn bị loại").
@@ -48,8 +49,6 @@ func (s *Service) PubSources() map[string]port.Source {
 // PubSource trả nguồn _pub của module chủ dữ liệu; nil nếu module không có.
 func (s *Service) PubSource(module string) PubSource {
 	switch module {
-	case "pf/cropcycle":
-		return ccPub{s}
 	case "pf/mechanization":
 		return mechPub{s}
 	}
@@ -97,112 +96,6 @@ func unitsOf(sc port.Scope) []string {
 		return nil
 	}
 	return sc.Units
-}
-
-// ---------------------------------------------------------------------------
-// pf/cropcycle — cc.season_area_ha, cc.yield_t_per_ha (theo vụ, Scope.Dimension "DX-2026")
-// ---------------------------------------------------------------------------
-
-const (
-	keySeasonAreaHa port.Key = "cc.season_area_ha"
-	keyYieldTPerHa  port.Key = "cc.yield_t_per_ha"
-	// seasonHistory: job ghi các vụ của năm D và 2 năm trước.
-	seasonHistory = 2
-)
-
-type ccPub struct{ s *Service }
-
-func (p ccPub) AsOf(ctx context.Context, key port.Key, d clock.Date, sc port.Scope) (port.Value, error) {
-	return asOfClosed(p.s, ctx, key, d, sc, p.AsOfAt)
-}
-
-func (p ccPub) AsOfAt(ctx context.Context, key port.Key, d clock.Date, cutoff time.Time, sc port.Scope) (port.Value, error) {
-	v := newValue(ctx, key, d, cutoff, sc)
-	if key != keySeasonAreaHa && key != keyYieldTPerHa {
-		return v, port.ErrUnknownMetric
-	}
-	code, year, ok := port.ParseSeason(sc.Dimension)
-	if !ok {
-		return v, port.ErrNoData
-	}
-	err := p.s.pubRead(ctx, sc.TenantID, cutoff, func(tx pgx.Tx) error {
-		var n int64
-		var a, b string
-		var wmID *uuid.UUID
-		var wmAt *time.Time
-		q := `WITH last AS (
-		    SELECT DISTINCT ON (stream_key) id, recorded_at, action, area_ha, commune_code, season_code, season_year
-		    FROM pf_cropcycle_pub.v1_season_event WHERE recorded_at < $1 ORDER BY stream_key, seq DESC)
-		  SELECT count(*) FILTER (WHERE action <> 'cancelled'), coalesce(sum(area_ha) FILTER (WHERE action <> 'cancelled'), 0)::text, '0',
-		         (array_agg(id ORDER BY recorded_at DESC, id DESC))[1], max(recorded_at)
-		  FROM last WHERE upper(season_code) = $2 AND season_year = $3 AND ($4::text[] IS NULL OR commune_code = ANY($4))`
-		if key == keyYieldTPerHa {
-			q = `WITH last AS (
-			    SELECT DISTINCT ON (stream_key) id, recorded_at, mass_kg, area_ha, commune_code, season_code, season_year
-			    FROM pf_cropcycle_pub.v1_harvest_declaration WHERE recorded_at < $1 ORDER BY stream_key, seq DESC)
-			  SELECT count(*), coalesce(sum(mass_kg), 0)::text, coalesce(sum(area_ha), 0)::text,
-			         (array_agg(id ORDER BY recorded_at DESC, id DESC))[1], max(recorded_at)
-			  FROM last WHERE upper(season_code) = $2 AND season_year = $3 AND ($4::text[] IS NULL OR commune_code = ANY($4))`
-		}
-		if err := tx.QueryRow(ctx, q, cutoff.UTC(), strings.ToUpper(code), year, unitsOf(sc)).Scan(&n, &a, &b, &wmID, &wmAt); err != nil {
-			return err
-		}
-		if n == 0 {
-			return port.ErrNoData
-		}
-		x, err := decimal.NewFromString(a)
-		if err != nil {
-			return err
-		}
-		y, err := decimal.NewFromString(b)
-		if err != nil {
-			return err
-		}
-		v.Value = x
-		if key == keyYieldTPerHa {
-			if !y.IsPositive() {
-				return port.ErrNoData
-			}
-			v.Value = x.Div(decimal.NewFromInt(1000)).Div(y).Round(4)
-		}
-		setWatermark(&v, wmID, wmAt)
-		return nil
-	})
-	return v, err
-}
-
-// Scopes: mỗi vụ (năm D và hai năm trước) có dữ liệu trước Cutoff(D), toàn tenant và từng xã.
-func (p ccPub) Scopes(ctx context.Context, key port.Key, d clock.Date, tid uuid.UUID) ([]port.Scope, error) {
-	view := "pf_cropcycle_pub.v1_season_event"
-	if key == keyYieldTPerHa {
-		view = "pf_cropcycle_pub.v1_harvest_declaration"
-	}
-	cutoff := port.Cutoff(d)
-	var out []port.Scope
-	err := p.s.pubRead(ctx, tid, cutoff, func(tx pgx.Tx) error {
-		rows, err := tx.Query(ctx, `SELECT DISTINCT upper(season_code), season_year, commune_code FROM `+view+`
-		  WHERE recorded_at < $1 AND season_year >= $2 ORDER BY 1, 2, 3`, cutoff.UTC(), d.Year-seasonHistory)
-		if err != nil {
-			return err
-		}
-		defer rows.Close()
-		seen := map[string]bool{}
-		for rows.Next() {
-			var code, commune string
-			var year int
-			if err := rows.Scan(&code, &year, &commune); err != nil {
-				return err
-			}
-			dim := port.SeasonDimension(code, year)
-			if !seen[dim] {
-				seen[dim] = true
-				out = append(out, port.Scope{TenantID: tid, Dimension: dim})
-			}
-			out = append(out, port.Scope{TenantID: tid, Dimension: dim, Units: []string{commune}})
-		}
-		return rows.Err()
-	})
-	return out, err
 }
 
 // ---------------------------------------------------------------------------

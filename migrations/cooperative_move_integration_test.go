@@ -203,10 +203,14 @@ var pubViews = []string{"pf_cropcycle_pub.v1_season_event", "pf_cropcycle_pub.v1
 // pubViewsAtHead: NDC-CORE-DECOUPLE (#322, pf 20261130141504/141505) — view lõi pf_geo_pub.v1_plot_* chuyển nguyên
 // sang pf_cooperative_pub; hai loại hình học HTX của v1_layer_geometry sang pf_cooperative_pub.v1_boundary_geometry
 // (view lõi chỉ còn facility_event). Dòng của view cũ = tổng dòng của các view ở head.
+// NDC-MKG-CROPCYCLE-PUB (#328, pf 20261201014000): pf_cropcycle_pub.v1_season_event, v1_harvest_declaration chuyển nguyên
+// sang pf_cooperative_pub.
 var pubViewsAtHead = map[string]string{
-	"pf_geo_pub.v1_plot_event":     "pf_cooperative_pub.v1_plot_event",
-	"pf_geo_pub.v1_plot_boundary":  "pf_cooperative_pub.v1_plot_boundary",
-	"pf_geo_pub.v1_layer_geometry": "pf_cooperative_pub.v1_boundary_geometry UNION ALL SELECT id FROM pf_geo_pub.v1_layer_geometry",
+	"pf_cropcycle_pub.v1_season_event":        "pf_cooperative_pub.v1_season_event",
+	"pf_cropcycle_pub.v1_harvest_declaration": "pf_cooperative_pub.v1_harvest_declaration",
+	"pf_geo_pub.v1_plot_event":                "pf_cooperative_pub.v1_plot_event",
+	"pf_geo_pub.v1_plot_boundary":             "pf_cooperative_pub.v1_plot_boundary",
+	"pf_geo_pub.v1_layer_geometry":            "pf_cooperative_pub.v1_boundary_geometry UNION ALL SELECT id FROM pf_geo_pub.v1_layer_geometry",
 }
 
 // pubCounts đếm dòng của từng view công bố theo tenant (RLS áp qua view: chủ view không vượt RLS); head: đọc theo tên

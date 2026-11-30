@@ -1,0 +1,82 @@
+{
+  "view": "pf_cooperative_pub.v1_harvest_declaration",
+  "directive": "pf_cooperative_pub.harvest_declaration/v1",
+  "owner": "pf/cooperative",
+  "status": "published",
+  "package": "NDC-MKG-CROPCYCLE-PUB (#328)",
+  "migration": "pf 20261201014000 (view of pf 000124 moved from pf_cropcycle_pub)",
+  "consumers": [
+    "pf/metrics: cc.season_area_ha and cc.yield_t_per_ha through metricsport.Source implemented by pf/cooperative (r_cooperative via r_cooperative_pub), wired by the assembly root (#328)",
+    "pf/metrics aggregate runner (r_agg via r_cooperative_pub): job cc.harvest_by_commune v2 declared by pf/cooperative (#328)"
+  ],
+  "purpose": "Harvest declaration ledger of the HTX system (append-only, corrections are new rows in the same stream). Moved unchanged from pf_cropcycle_pub.v1_harvest_declaration (data owned by HTX since W3.3).",
+  "grain": "harvest declaration ledger row",
+  "key": [
+    "tenant_id",
+    "id"
+  ],
+  "closed_rule": "Ledger rows are immutable; readers take the latest row (seq) per stream_key among rows with recorded_at < Cutoff(D).",
+  "personal_data": false,
+  "columns": [
+    {
+      "name": "tenant_id",
+      "type": "uuid",
+      "nullable": false,
+      "description": "tenant id"
+    },
+    {
+      "name": "id",
+      "type": "uuid",
+      "nullable": false,
+      "description": "ledger row id (UUIDv7)"
+    },
+    {
+      "name": "stream_key",
+      "type": "text",
+      "nullable": false,
+      "description": "ledger stream: 'season:<season_ref>' / 'harvest:<season_ref>'"
+    },
+    {
+      "name": "seq",
+      "type": "bigint",
+      "nullable": false,
+      "description": "sequence within the stream"
+    },
+    {
+      "name": "recorded_at",
+      "type": "timestamp with time zone",
+      "nullable": false,
+      "description": "time the row was recorded"
+    },
+    {
+      "name": "mass_kg",
+      "type": "numeric(14,3)",
+      "nullable": false,
+      "description": "declared harvest mass (kg)"
+    },
+    {
+      "name": "area_ha",
+      "type": "numeric(14,4)",
+      "nullable": false,
+      "description": "harvested area (ha)"
+    },
+    {
+      "name": "commune_code",
+      "type": "text",
+      "nullable": false,
+      "description": "commune code at write time"
+    },
+    {
+      "name": "season_code",
+      "type": "text",
+      "nullable": false,
+      "description": "season code (e.g. DX, HE_THU); readers compare upper(season_code)"
+    },
+    {
+      "name": "season_year",
+      "type": "integer",
+      "nullable": false,
+      "description": "season year"
+    }
+  ]
+}

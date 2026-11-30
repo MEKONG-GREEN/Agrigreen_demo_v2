@@ -440,9 +440,11 @@ func Build(ctx context.Context, open PoolOpener, clk clock.Clock, ext External) 
 		}
 		pools = append(pools, replica)
 	}
+	// NDC-MKG-CROPCYCLE-PUB (#328): sổ vụ và sản lượng (cc.season_area_ha, cc.yield_t_per_ha — source_module
+	// "pf/cropcycle" đã ghim) cũng do hệ HTX cài nguồn trên view nó công bố.
 	plotMetrics := coop.PlotMetrics()
-	mdeps := metrics.Deps{Scope: pty.ScopeResolver(), Sources: map[string]metricsport.Source{"pf/geo": plotMetrics},
-		SystemGeometry: plotMetrics}
+	mdeps := metrics.Deps{Scope: pty.ScopeResolver(), Sources: map[string]metricsport.Source{"pf/geo": plotMetrics,
+		"pf/cropcycle": coop.SeasonMetrics()}, SystemGeometry: plotMetrics}
 	if replica != nil {
 		mdeps.Replica = replica
 	}

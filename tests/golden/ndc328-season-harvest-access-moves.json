@@ -1,0 +1,56 @@
+{
+  "Roles": [],
+  "Access": [
+    {
+      "Reader": "r_agg",
+      "View": "pf_cooperative_pub.v1_harvest_declaration"
+    },
+    {
+      "Reader": "r_agg",
+      "View": "pf_cooperative_pub.v1_season_event"
+    },
+    {
+      "Reader": "r_cooperative",
+      "View": "pf_cooperative_pub.v1_harvest_declaration"
+    },
+    {
+      "Reader": "r_cooperative",
+      "View": "pf_cooperative_pub.v1_season_event"
+    },
+    {
+      "Reader": "r_extension",
+      "View": "pf_cooperative_pub.v1_harvest_declaration"
+    },
+    {
+      "Reader": "r_extension",
+      "View": "pf_cooperative_pub.v1_season_event"
+    },
+    {
+      "Reader": "r_metrics",
+      "View": "pf_cooperative_pub.v1_harvest_declaration"
+    },
+    {
+      "Reader": "r_metrics",
+      "View": "pf_cooperative_pub.v1_season_event"
+    }
+  ],
+  "Memberships": [],
+  "Removed": [
+    {
+      "Reader": "r_agg",
+      "View": "pf_cropcycle_pub.v1_harvest_declaration"
+    },
+    {
+      "Reader": "r_agg",
+      "View": "pf_cropcycle_pub.v1_season_event"
+    },
+    {
+      "Reader": "r_metrics",
+      "View": "pf_cropcycle_pub.v1_harvest_declaration"
+    },
+    {
+      "Reader": "r_metrics",
+      "View": "pf_cropcycle_pub.v1_season_event"
+    }
+  ]
+}

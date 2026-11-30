@@ -32,6 +32,7 @@ import (
 	"github.com/MEKONG-GREEN/Agrigreen_demo_v2/internal/platform/cooperative/store"
 	geoport "github.com/MEKONG-GREEN/Agrigreen_demo_v2/internal/platform/geo/port"
 	mdport "github.com/MEKONG-GREEN/Agrigreen_demo_v2/internal/platform/masterdata/port"
+	metricsport "github.com/MEKONG-GREEN/Agrigreen_demo_v2/internal/platform/metrics/port"
 	partyport "github.com/MEKONG-GREEN/Agrigreen_demo_v2/internal/platform/party/port"
 	"github.com/MEKONG-GREEN/Agrigreen_demo_v2/internal/platform/party/port/grantlookup"
 	"github.com/MEKONG-GREEN/Agrigreen_demo_v2/internal/platform/reports/port/cropcyclesrc"
@@ -251,6 +252,17 @@ func (m *Module) ReportData() cropcyclesrc.ReportData { return seasonapp.ReportD
 // PlotMetrics cho pf/metrics (qua gốc lắp ráp, NDC-CORE-DECOUPLE #322): chỉ số geo.plots_digitised và hình học ranh
 // giới thửa/HTX as-of, đọc view hệ HTX công bố (pf_cooperative_pub) — lõi không đọc dữ liệu của hệ HTX.
 func (m *Module) PlotMetrics() plotapp.MetricsSource { return plotapp.MetricsSource{Svc: m.plot} }
+
+// SeasonMetrics cho pf/metrics (qua gốc lắp ráp, NDC-MKG-CROPCYCLE-PUB #328): chỉ số cc.season_area_ha, cc.yield_t_per_ha
+// (source_module "pf/cropcycle" của định nghĩa), đọc view hệ HTX công bố (pf_cooperative_pub) — lõi không đọc dữ liệu
+// của hệ HTX.
+func (m *Module) SeasonMetrics() seasonapp.MetricsSource {
+	return seasonapp.MetricsSource{Svc: m.season}
+}
+
+// AggJobs là job tổng hợp vượt đơn vị hệ HTX khai trên view mình công bố (#328) — gốc lắp ráp đưa cho bộ chạy r_agg của
+// pf/metrics (cmd/worker -agg-run).
+func AggJobs() []metricsport.AggJob { return []metricsport.AggJob{seasonapp.HarvestByCommune} }
 
 // SyncSources là chiều xuống của module cho pf/sync: sop_version, season, farm_log, plot, support_request (#313).
 func (m *Module) SyncSources() []syncport.Source {

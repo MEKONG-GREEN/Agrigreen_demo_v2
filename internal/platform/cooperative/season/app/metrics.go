@@ -23,7 +23,8 @@ const (
 
 // MetricsSource thực hiện metrics/port.Source (+ ScopeLister) trên sổ season_event và
 // harvest_declaration: sự việc mới nhất (seq) của mỗi vụ thửa có recorded_at <
-// Cutoff(D). Phạm vi theo xã (commune_code). Đọc bằng vai r_cooperative.
+// Cutoff(D). Phạm vi theo xã (commune_code). Đọc CHỈ view hệ HTX công bố (pf_cooperative_pub, port/pub.go)
+// bằng vai r_cooperative — gốc lắp ráp nối làm nguồn "pf/cropcycle" của pf/metrics (NDC-MKG-CROPCYCLE-PUB #328).
 type MetricsSource struct{ Svc *Service }
 
 // AsOf thực hiện metrics/port.Source.
@@ -58,14 +59,14 @@ func (m MetricsSource) AsOfAt(ctx context.Context, key metricsport.Key, d clock.
 		var wmAt *time.Time
 		q := `WITH last AS (
 		    SELECT DISTINCT ON (stream_key) id, recorded_at, action, area_ha, commune_code, season_code, season_year
-		    FROM pf_coop.season_event WHERE recorded_at < $1 ORDER BY stream_key, seq DESC)
+		    FROM pf_cooperative_pub.v1_season_event WHERE recorded_at < $1 ORDER BY stream_key, seq DESC)
 		  SELECT count(*) FILTER (WHERE action <> 'cancelled'), coalesce(sum(area_ha) FILTER (WHERE action <> 'cancelled'), 0)::text, '0',
 		         (array_agg(id ORDER BY recorded_at DESC, id DESC))[1], max(recorded_at)
 		  FROM last WHERE upper(season_code) = $2 AND season_year = $3 AND ($4::text[] IS NULL OR commune_code = ANY($4))`
 		if key == MetricYieldTPerHa {
 			q = `WITH last AS (
 			    SELECT DISTINCT ON (stream_key) id, recorded_at, mass_kg, area_ha, commune_code, season_code, season_year
-			    FROM pf_coop.harvest_declaration WHERE recorded_at < $1 ORDER BY stream_key, seq DESC)
+			    FROM pf_cooperative_pub.v1_harvest_declaration WHERE recorded_at < $1 ORDER BY stream_key, seq DESC)
 			  SELECT count(*), coalesce(sum(mass_kg), 0)::text, coalesce(sum(area_ha), 0)::text,
 			         (array_agg(id ORDER BY recorded_at DESC, id DESC))[1], max(recorded_at)
 			  FROM last WHERE upper(season_code) = $2 AND season_year = $3 AND ($4::text[] IS NULL OR commune_code = ANY($4))`
@@ -105,9 +106,9 @@ func (m MetricsSource) AsOfAt(ctx context.Context, key metricsport.Key, d clock.
 // Scopes thực hiện metrics/port.ScopeLister: mỗi vụ (năm D và hai năm trước) có dữ
 // liệu trước Cutoff(D), toàn tenant và từng xã.
 func (m MetricsSource) Scopes(ctx context.Context, key metricsport.Key, d clock.Date, tid uuid.UUID) ([]metricsport.Scope, error) {
-	table := "pf_coop.season_event"
+	table := "pf_cooperative_pub.v1_season_event"
 	if key == MetricYieldTPerHa {
-		table = "pf_coop.harvest_declaration"
+		table = "pf_cooperative_pub.v1_harvest_declaration"
 	}
 	var out []metricsport.Scope
 	err := tenant.WithTenantTxOptions(ctx, m.Svc.DB, tid, pgx.TxOptions{AccessMode: pgx.ReadOnly}, func(tx pgx.Tx) error {

@@ -39,8 +39,8 @@ type Deps struct {
 	// Sources: nguồn chỉ số theo source_module của định nghĩa ("pf/mechanization", "pf/cropcycle", "pf/geo"), ghi đè
 	// nguồn mặc định. Mặc định: nguồn trên view công bố _pub (R-DB-10, W6.3) — module đọc pf_<module>_pub.v<N>_*
 	// bằng vai của chính nó (r_metrics ∈ r_<module>_pub), không đọc bảng nội bộ. Dữ liệu của hệ nghiệp vụ (vd hệ HTX:
-	// "pf/geo" của geo.plots_digitised — source_module đã ghim) do hệ đó cài cổng, gốc lắp ráp nối (NDC-CORE-DECOUPLE
-	// #322): lõi không đọc view hay bảng của hệ.
+	// "pf/geo" của geo.plots_digitised, "pf/cropcycle" của cc.* — source_module đã ghim) do hệ đó cài cổng, gốc lắp ráp
+	// nối (NDC-CORE-DECOUPLE #322, NDC-MKG-CROPCYCLE-PUB #328): lõi không đọc view hay bảng của hệ.
 	Sources map[string]port.Source
 	Scope   partyport.ScopeResolver
 	// Geometry: hình học as-of cho phát lại lớp GIS (thay toàn bộ — kiểm thử). Nil → pf_geo_pub.v1_layer_geometry
@@ -145,8 +145,9 @@ func Agg(clk clock.Clock, d AggDeps) *app.Agg {
 	return &app.Agg{DB: forModule(d.DB), AggDB: d.AggDB, Clock: clk, Approvals: d.Approvals, Governance: d.Governance, KFloor: d.KFloor}
 }
 
-// AggJobs là mọi job tổng hợp đã khai (đăng ký lúc biên dịch).
-var AggJobs = app.AggJobs
+// ValidateAggJob kiểm định nghĩa job tổng hợp với k sàn tạm (domain.KFloorDefault) — job do hệ chủ dữ liệu khai
+// (NDC-MKG-CROPCYCLE-PUB #328: hệ HTX), gốc lắp ráp kiểm trước khi đưa cho bộ chạy.
+func ValidateAggJob(j port.AggJob) error { return domain.ValidateAggJob(j, domain.KFloorDefault) }
 
 // ParseDate, Before, AddDays, Closed: tiện ích ngày nghiệp vụ cho lệnh worker.
 var (

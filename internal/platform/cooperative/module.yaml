@@ -52,10 +52,12 @@ provides:
     - pf_cooperative_pub.boundary_geometry/v1
     - pf_cooperative_pub.confirmations/v1
     - pf_cooperative_pub.cooperatives/v1
+    - pf_cooperative_pub.harvest_declaration/v1
     - pf_cooperative_pub.plot_boundary/v1
     - pf_cooperative_pub.plot_event/v1
     - pf_cooperative_pub.plot_export/v1
     - pf_cooperative_pub.plots/v1
+    - pf_cooperative_pub.season_event/v1
     - pf_cooperative_pub.seasons/v1
     - pf_cooperative_pub.shared_open_seasons/v1
     - pf_cooperative_pub.shared_plot_totals/v1
@@ -66,9 +68,11 @@ consumes:
   publications:
     - pf_cooperative_pub.boundary_geometry/v1
     - pf_cooperative_pub.confirmations/v1
+    - pf_cooperative_pub.harvest_declaration/v1
     - pf_cooperative_pub.plot_boundary/v1
     - pf_cooperative_pub.plot_event/v1
     - pf_cooperative_pub.plots/v1
+    - pf_cooperative_pub.season_event/v1
     - pf_cooperative_pub.shared_open_seasons/v1
     - pf_cooperative_pub.shared_plot_totals/v1
     - pf_cooperative_pub.shared_profiles/v1

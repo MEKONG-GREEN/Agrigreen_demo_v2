@@ -128,7 +128,7 @@ func (f *aggFx) seedHarvest(tid uuid.UUID, mass string, communes ...string) {
 	}
 	for _, c := range communes {
 		season := ids.New()
-		// W3.3: sổ khai sản lượng ở pf_coop (view pf_cropcycle_pub.v1_harvest_declaration bám OID).
+		// W3.3: sổ khai sản lượng ở pf_coop (view pf_cooperative_pub.v1_harvest_declaration bám OID, #328).
 		if _, err := tx.Exec(f.ctx, `INSERT INTO pf_coop.harvest_declaration (id, tenant_id, stream_key, season_ref, plot_ref,
 		    cooperative_ref, commune_code, season_code, season_year, variety_code, harvest_date, mass_kg, area_ha, yield_t_per_ha,
 		    anomaly_confirmed, source, gps_source, location_status, on_behalf, event_time, actor_ref, idem_key, rule_version)
@@ -155,7 +155,7 @@ func pgCode(err error) string {
 // một đề xuất, một quyết định; phiên bản chỉ tăng; danh mục và nhật ký chạy chỉ ghi thêm.
 func TestAggRegistryFourEyes_W64(t *testing.T) {
 	f := newAggFx(t)
-	j := HarvestByCommune
+	j := harvestByCommune
 	j.ID = "cc.fx_registry"
 	p, err := f.agg.Propose(f.ctx, j, f.alice)
 	if err != nil {
@@ -191,7 +191,7 @@ func TestAggRegistryFourEyes_W64(t *testing.T) {
 	err = db.WithModuleTenantTx(f.ctx, own, aggOwner, f.gov, func(tx pgx.Tx) error {
 		p2 := j
 		p2.Version = 3
-		row := store.AggJobRow{ID: ids.New(), JobID: p2.ID, Version: 3, DefHash: p2.Hash(), Views: p2.SortedViews(), QuerySQL: p2.Query,
+		row := store.AggJobRow{ID: ids.New(), JobID: p2.ID, Version: 3, DefHash: domain.JobHash(p2), Views: domain.JobViews(p2), QuerySQL: p2.Query,
 			Purpose: p2.Purpose, KMin: p2.KMin, RequestRef: ids.New(), Requester: f.alice, EventTime: time.Now()}
 		if err := store.InsertAggProposal(f.ctx, tx, f.gov, row, "test"); err != nil {
 			return err
@@ -261,8 +261,8 @@ func TestAggRunAcrossTenants_W64(t *testing.T) {
 		}
 		f.seedHarvest(tid, "1000", communes...)
 	}
-	f.approve(HarvestByCommune)
-	res, err := f.agg.Run(f.ctx, HarvestByCommune, f.alice, 0)
+	f.approve(harvestByCommune)
+	res, err := f.agg.Run(f.ctx, harvestByCommune, f.alice, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -279,7 +279,7 @@ func TestAggRunAcrossTenants_W64(t *testing.T) {
 		a.Dims[1] != "2026" || a.Dims[2] != "HE_THU" || res.KUsed != 10 || res.GroupsSuppressed < 1 || res.Tenants < 12 {
 		t.Fatalf("kết quả: %+v (nhóm A %+v)", res, a)
 	}
-	runs := f.runs(HarvestByCommune.ID)
+	runs := f.runs(harvestByCommune.ID)
 	if len(runs) != 1 || runs[0].Outcome != "succeeded" || runs[0].JobRef == nil || runs[0].KUsed == nil || *runs[0].KUsed != 10 ||
 		runs[0].RowsRead < 15 || runs[0].TenantsRead < 12 || runs[0].GroupsOut != len(res.Groups) || runs[0].Actor != f.alice {
 		t.Fatalf("nhật ký chạy: %+v", runs)
@@ -288,7 +288,7 @@ func TestAggRunAcrossTenants_W64(t *testing.T) {
 	// Ngoài giao dịch job: r_metrics đọc cùng view chỉ thấy tenant của ngữ cảnh.
 	var n int
 	err = db.WithModuleTenantTx(f.ctx, f.agg.DB, aggOwner, tenants[0], func(tx pgx.Tx) error {
-		return tx.QueryRow(f.ctx, `SELECT count(DISTINCT tenant_id) FROM pf_cropcycle_pub.v1_harvest_declaration`).Scan(&n)
+		return tx.QueryRow(f.ctx, `SELECT count(DISTINCT tenant_id) FROM pf_cooperative_pub.v1_harvest_declaration`).Scan(&n)
 	})
 	if err != nil || n != 1 {
 		t.Fatalf("r_metrics qua _pub: %d tenant, %v", n, err)
@@ -298,9 +298,9 @@ func TestAggRunAcrossTenants_W64(t *testing.T) {
 // probeJob trả current_user trong giao dịch job làm chiều nhóm và số dòng thấy được — chứng minh vai đã đổi.
 func probeJob(version int, query string) domain.AggJob {
 	if query == "" {
-		query = `SELECT current_user::text, count(*)::text FROM pf_cropcycle_pub.v1_harvest_declaration`
+		query = `SELECT current_user::text, count(*)::text FROM pf_cooperative_pub.v1_harvest_declaration`
 	}
-	return domain.AggJob{ID: "cc.fx_probe", Version: version, Views: []string{"pf_cropcycle_pub.v1_harvest_declaration"},
+	return domain.AggJob{ID: "cc.fx_probe", Version: version, Views: []string{"pf_cooperative_pub.v1_harvest_declaration"},
 		Query: query, Dims: []string{"role"}, Measures: []string{"rows"}, Purpose: "Thăm dò vai trong giao dịch job tổng hợp",
 		KMin: domain.KFloorDefault}
 }
@@ -341,7 +341,7 @@ func TestAggRunRefusedAndRoleScope_W64(t *testing.T) {
 		t.Fatalf("thăm dò: %+v", res)
 	}
 	// Định nghĩa sửa tại chỗ (cùng phiên bản) → băm khác.
-	expectRefused(probeJob(2, `SELECT session_user::text, count(*)::text FROM pf_cropcycle_pub.v1_harvest_declaration`), 0, ErrAggNotApproved)
+	expectRefused(probeJob(2, `SELECT session_user::text, count(*)::text FROM pf_cooperative_pub.v1_harvest_declaration`), 0, ErrAggNotApproved)
 	// k dưới sàn.
 	expectRefused(probeJob(2, ""), 5, ErrAggKBelowFloor)
 	// Phiên bản mới được duyệt → phiên bản cũ bị từ chối.
@@ -397,7 +397,7 @@ func TestAggRunRefusedAndRoleScope_W64(t *testing.T) {
 			t.Fatalf("sau job: %s bypass=%v %v", who, bypass, err)
 		}
 		var n int
-		if err := c.p.QueryRow(f.ctx, `SELECT count(*) FROM pf_cropcycle_pub.v1_harvest_declaration`).Scan(&n); pgCode(err) != "42501" {
+		if err := c.p.QueryRow(f.ctx, `SELECT count(*) FROM pf_cooperative_pub.v1_harvest_declaration`).Scan(&n); pgCode(err) != "42501" {
 			t.Fatalf("%s đọc _pub ngoài giao dịch job: %v", c.role, err)
 		}
 	}
@@ -448,16 +448,20 @@ func TestAggRunRefusedAndRoleScope_W64(t *testing.T) {
 	}
 }
 
-// Mọi job đã khai hợp lệ với k sàn tạm, id không trùng.
-func TestDeclaredAggJobs_W64(t *testing.T) {
-	seen := map[string]bool{}
-	for _, j := range AggJobs {
-		if err := domain.ValidateAggJob(j, domain.KFloorDefault); err != nil {
-			t.Errorf("%s: %v", j.ID, err)
-		}
-		if seen[j.ID] {
-			t.Errorf("trùng job %s", j.ID)
-		}
-		seen[j.ID] = true
-	}
+// harvestByCommune là job mẫu của kiểm thử bộ chạy: truy vấn như job hệ HTX khai (cooperative season/app
+// HarvestByCommune, NDC-MKG-CROPCYCLE-PUB #328), phiên bản riêng của kiểm thử — lõi pf/metrics không còn job nào;
+// cmd/worker kiểm job đã khai.
+var harvestByCommune = domain.AggJob{
+	ID:      "cc.harvest_by_commune",
+	Version: 1,
+	Views:   []string{"pf_cooperative_pub.v1_harvest_declaration"},
+	Query: `WITH last AS (
+	    SELECT DISTINCT ON (stream_key) commune_code, season_year, season_code, mass_kg, area_ha
+	      FROM pf_cooperative_pub.v1_harvest_declaration ORDER BY stream_key, seq DESC)
+	  SELECT commune_code, season_year::text, upper(season_code), sum(mass_kg)::text, sum(area_ha)::text
+	    FROM last GROUP BY 1, 2, 3`,
+	Dims:     []string{"commune_code", "season_year", "season_code"},
+	Measures: []string{"mass_kg", "area_ha"},
+	Purpose:  "Sản lượng, diện tích thu hoạch theo xã và vụ trên mọi đơn vị, ẩn nhóm dưới k (ADR-0035)",
+	KMin:     domain.KFloorDefault,
 }

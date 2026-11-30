@@ -7,19 +7,21 @@ import (
 	"testing"
 	"time"
 
+	"github.com/MEKONG-GREEN/Agrigreen_demo_v2/internal/platform/cooperative/season/app"
 	metricsport "github.com/MEKONG-GREEN/Agrigreen_demo_v2/internal/platform/metrics/port"
 	"github.com/MEKONG-GREEN/Agrigreen_demo_v2/internal/shared/clock"
-	"github.com/MEKONG-GREEN/Agrigreen_demo_v2/tests/pubgolden"
 )
 
 // pf/metrics cc.season_area_ha, cc.yield_t_per_ha theo vụ (Scope.Dimension "DX-2026"):
-// sự việc mới nhất trước cutoff; bản ghi bù sản lượng ghi nhận sau cutoff không đổi giá trị cũ.
+// sự việc mới nhất trước cutoff; bản ghi bù sản lượng ghi nhận sau cutoff không đổi giá trị cũ. NDC-MKG-CROPCYCLE-PUB
+// (#328): nguồn do hệ HTX cài trên view nó công bố (pf_cooperative_pub) là nguồn pf/metrics dùng (gốc lắp ráp nối);
+// đối chứng với nguồn cũ của pf/metrics: migrations TestCropcycleMetricsSourceSwitch_NDC328.
 func TestMetricsSeasonAreaYieldAsOf(t *testing.T) {
 	f := newFixture(t)
 	f.publishedSOP("SOP OM5451", "OM5451")
 	fa := f.farmer(f.h1)
 	ctx := context.Background()
-	src := pubgolden.Compare(t, "pf/cropcycle", f.mod.MetricsSource()) // W6.3: đối chứng nguồn view _pub
+	src := f.mod.MetricsSource().(app.MetricsSource)
 	dbNow := func() time.Time {
 		var x time.Time
 		if err := f.pool.QueryRow(ctx, "SELECT clock_timestamp()").Scan(&x); err != nil {

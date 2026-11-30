@@ -14,6 +14,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/MEKONG-GREEN/Agrigreen_demo_v2/cmd/api-platform/assembly"
+	"github.com/MEKONG-GREEN/Agrigreen_demo_v2/internal/platform/cooperative"
 	"github.com/MEKONG-GREEN/Agrigreen_demo_v2/internal/platform/metrics"
 	"github.com/MEKONG-GREEN/Agrigreen_demo_v2/internal/shared/clock"
 	"github.com/MEKONG-GREEN/Agrigreen_demo_v2/internal/shared/db"
@@ -60,15 +61,19 @@ func openAggPools(ctx context.Context, getenv func(string) string) (worker, agg 
 	return worker, agg, nil
 }
 
-// runAggJob chạy MỘT job tổng hợp đã khai (metrics.AggJobs) rồi thoát — `worker -agg-run <job> -agg-actor <uuid>`.
+// aggJobs là mọi job tổng hợp đã khai. NDC-MKG-CROPCYCLE-PUB (#328): job đọc view của hệ chủ dữ liệu do hệ đó khai
+// (hệ HTX: cc.harvest_by_commune trên pf_cooperative_pub) — lõi pf/metrics chỉ có bộ chạy.
+var aggJobs = cooperative.AggJobs()
+
+// runAggJob chạy MỘT job tổng hợp đã khai (aggJobs) rồi thoát — `worker -agg-run <job> -agg-actor <uuid>`.
 // Chỉ job có phiên bản + định nghĩa đúng phiên bản đã duyệt bốn mắt mới nhất mới đổi được vai; mọi lần chạy ghi nhật
 // ký pf_metrics.agg_run. Log chỉ có số nhóm (không chi tiết). Chạy theo lịch ở production chờ C-4 (ADR-0031 §7).
 func runAggJob(log *slog.Logger, jobID, actorArg string, k int) error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	idx := -1
-	for i := range metrics.AggJobs {
-		if metrics.AggJobs[i].ID == jobID {
+	for i := range aggJobs {
+		if aggJobs[i].ID == jobID {
 			idx = i
 		}
 	}
@@ -90,7 +95,7 @@ func runAggJob(log *slog.Logger, jobID, actorArg string, k int) error {
 	defer worker.Close()
 	defer agg.Close()
 	runner := metrics.Agg(clock.System{}, metrics.AggDeps{DB: worker, AggDB: agg, Governance: gov})
-	res, err := runner.Run(ctx, metrics.AggJobs[idx], actor, k)
+	res, err := runner.Run(ctx, aggJobs[idx], actor, k)
 	if err != nil {
 		log.Error("job tổng hợp", "event", "metrics.agg_run", "job", jobID, "run_id", res.RunID, "outcome", "error", "error", err.Error())
 		return err

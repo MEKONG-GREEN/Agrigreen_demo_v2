@@ -80,8 +80,8 @@ func TestAggKFloor_W64(t *testing.T) {
 func TestAggJobHash_W64(t *testing.T) {
 	a, b := sampleAggJob(), sampleAggJob()
 	b.Query = "  SELECT h.commune_code,\n\tsum(h.mass_kg)::text   FROM pf_cropcycle_pub.v1_harvest_declaration h GROUP BY 1 "
-	if a.Hash() != b.Hash() || len(a.Hash()) != 64 {
-		t.Fatalf("băm khác vì khoảng trắng: %s %s", a.Hash(), b.Hash())
+	if JobHash(a) != JobHash(b) || len(JobHash(a)) != 64 {
+		t.Fatalf("băm khác vì khoảng trắng: %s %s", JobHash(a), JobHash(b))
 	}
 	for name, mod := range map[string]func(*AggJob){
 		"version": func(j *AggJob) { j.Version = 2 }, "k": func(j *AggJob) { j.KMin = 11 },
@@ -90,7 +90,7 @@ func TestAggJobHash_W64(t *testing.T) {
 	} {
 		c := sampleAggJob()
 		mod(&c)
-		if c.Hash() == a.Hash() {
+		if JobHash(c) == JobHash(a) {
 			t.Errorf("đổi %s mà băm không đổi", name)
 		}
 	}

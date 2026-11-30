@@ -63,14 +63,14 @@ func TestPubViewsDeclaredAndPrivileges_W63(t *testing.T) {
 	admin := env.AdminPool(t, migrations.PF)
 	ctx := context.Background()
 	views := pubViews(t)
-	if len(views) != 9 { // HTX-DATA-A: + pf/cooperative; W11.76: + pf/price; PFPUB: + pf/forms
+	if len(views) != 8 { // HTX-DATA-A: + pf/cooperative; W11.76: + pf/price; PFPUB: + pf/forms; #328: − pf/cropcycle (view chuyển sang pf/cooperative)
 		t.Fatalf("module công bố view _pub: %v", views)
 	}
 	// W6.3: 11 view (pf 000124); W11.10: + consolidation_closed của pf/extension (pf 000144); W11.76: + board_daily,
 	// ticket_week của pf/price (pf 000152); PFPUB (ADR-0053): + họ closed_figures/v1 của pf/forms và pf/extension
 	// (pf 20261013150108, 20261013150110). PA1 (#314): pf/metrics không còn ĐỌC view của KN (pf/extension, pf/forms,
 	// pf/price); view và quyền giữ nguyên (không DROP) tới bước gỡ KN.
-	if n := countViews(views); n != 29 { // HTX-DATA-A: +4 published views; #271: + pf_cooperative_pub.v1_plot_export; #313: + view chỉ-để-chép support_request_export của pf/extension; #316: + pf_party_pub.v1_htx_anchor_aliases; #317: + 3 view shared_* của pf/cooperative; #322: v1_plot_event, v1_plot_boundary chuyển pf_geo_pub → pf_cooperative_pub, + pf_cooperative_pub.v1_boundary_geometry
+	if n := countViews(views); n != 29 { // HTX-DATA-A: +4 published views; #271: + pf_cooperative_pub.v1_plot_export; #313: + view chỉ-để-chép support_request_export của pf/extension; #316: + pf_party_pub.v1_htx_anchor_aliases; #317: + 3 view shared_* của pf/cooperative; #322: v1_plot_event, v1_plot_boundary chuyển pf_geo_pub → pf_cooperative_pub, + pf_cooperative_pub.v1_boundary_geometry; #328: v1_season_event, v1_harvest_declaration chuyển pf_cropcycle_pub → pf_cooperative_pub
 		t.Fatalf("số view _pub đã khai: %d", n)
 	}
 	declared := map[string]bool{}

@@ -16,6 +16,8 @@ import (
 	"strings"
 
 	"github.com/shopspring/decimal"
+
+	"github.com/MEKONG-GREEN/Agrigreen_demo_v2/internal/platform/metrics/port"
 )
 
 // AggRuleVersion là phiên bản quy tắc ghi vào sổ danh mục/nhật ký chạy (rule_version).
@@ -24,20 +26,8 @@ const AggRuleVersion = "agg-2026.10"
 // KFloorDefault là ngưỡng k tạm (ADR-0031 §7, K-8, C-4: publicdata.k_min = 10) khi tham số chưa đặt.
 const KFloorDefault = 10
 
-// AggJob là một phiên bản định nghĩa job tổng hợp.
-//
-// Query chạy dưới vai tổng hợp trong lát của MỘT tenant (app.tenant_id đặt bởi bộ chạy), chỉ đọc các view trong
-// Views; trả len(Dims) cột text (chiều nhóm) rồi len(Measures) cột text số thập phân (cộng dồn qua tenant).
-type AggJob struct {
-	ID       string   // '<miền>.<tên>', vd cc.harvest_by_commune
-	Version  int      // tăng khi đổi bất kỳ phần nào của định nghĩa
-	Views    []string // view _pub đọc: pf_<module>_pub.v<N>_<tên>
-	Query    string
-	Dims     []string
-	Measures []string
-	Purpose  string // mục đích (10–500 ký tự)
-	KMin     int    // k của job — không nhỏ hơn ngưỡng đã ký (k sàn)
-}
+// AggJob là một phiên bản định nghĩa job tổng hợp (DTO ở port — hệ chủ dữ liệu khai job, #328).
+type AggJob = port.AggJob
 
 // Lỗi quy tắc.
 var (
@@ -137,8 +127,8 @@ func CheckK(k, kFloor int) error {
 // KUsed là k áp cho một lần chạy: lớn nhất của k job và k sàn hiện hành.
 func KUsed(j AggJob, kFloor int) int { return max(j.KMin, kFloor, 2) }
 
-// Hash là SHA-256 (hex) dạng chuẩn của định nghĩa: mọi trường, view đã sắp, khoảng trắng của câu SQL gom lại.
-func (j AggJob) Hash() string {
+// JobHash là SHA-256 (hex) dạng chuẩn của định nghĩa: mọi trường, view đã sắp, khoảng trắng của câu SQL gom lại.
+func JobHash(j AggJob) string {
 	views := slices.Clone(j.Views)
 	sort.Strings(views)
 	parts := []string{
@@ -150,8 +140,8 @@ func (j AggJob) Hash() string {
 	return hex.EncodeToString(sum[:])
 }
 
-// SortedViews trả danh sách view đã sắp (dạng ghi vào danh mục).
-func (j AggJob) SortedViews() []string {
+// JobViews trả danh sách view đã sắp của job (dạng ghi vào danh mục).
+func JobViews(j AggJob) []string {
 	v := slices.Clone(j.Views)
 	sort.Strings(v)
 	return v

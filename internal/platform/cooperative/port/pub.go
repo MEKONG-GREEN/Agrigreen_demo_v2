@@ -19,6 +19,8 @@ package port
 //ag:pubview pf_cooperative_pub.plot_event v1
 //ag:pubview pf_cooperative_pub.plot_boundary v1
 //ag:pubview pf_cooperative_pub.boundary_geometry v1
+//ag:pubview pf_cooperative_pub.season_event v1
+//ag:pubview pf_cooperative_pub.harvest_declaration v1
 //ag:readpubview pf_party_pub.htx_anchor_aliases v1
 const PubSchema = "pf_cooperative_pub"
 
@@ -37,3 +39,10 @@ const PubSchema = "pf_cooperative_pub"
 //ag:readpubview pf_cooperative_pub.plot_event v1
 //ag:readpubview pf_cooperative_pub.plot_boundary v1
 //ag:readpubview pf_cooperative_pub.boundary_geometry v1
+
+// Hệ HTX tự đọc sổ sự kiện vụ và sổ khai sản lượng mình công bố để cài cổng chỉ số metricsport.Source cho pf/metrics
+// (NDC-MKG-CROPCYCLE-PUB #328, season/app/metrics.go; cc.season_area_ha, cc.yield_t_per_ha). Trước là
+// pf_cropcycle_pub.* (W6.3, bám OID bảng pf_coop từ W3.3), chuyển nguyên sang đây. Job tổng hợp cc.harvest_by_commune
+// (season/app/aggjobs.go) đọc harvest_declaration/v1 bằng vai r_agg của bộ chạy lõi.
+//ag:readpubview pf_cooperative_pub.season_event v1
+//ag:readpubview pf_cooperative_pub.harvest_declaration v1
