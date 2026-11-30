@@ -21,6 +21,14 @@ if ((Test-Path $target) -and -not $Force) {
         [System.IO.File]::AppendAllText($target, $add, (New-Object System.Text.UTF8Encoding $false))
         Write-Host "Đã bổ sung AG_KC_CLIENT_SECRET vào $target (giá trị không in ra). Tạo lại container keycloak để nhập lại realm."
     }
+    # #335: tài khoản dịch vụ pf/accounts của realm htx (agrigreen-htx-accounts).
+    $have = [System.IO.File]::ReadAllText($target)
+    if ($have -notmatch '(?m)^AG_KC_HTX_CLIENT_SECRET=') {
+        $add = "AG_KC_HTX_CLIENT_SECRET=$(New-Hex 32)`n"
+        if (-not $have.EndsWith("`n")) { $add = "`n" + $add }
+        [System.IO.File]::AppendAllText($target, $add, (New-Object System.Text.UTF8Encoding $false))
+        Write-Host "Đã bổ sung AG_KC_HTX_CLIENT_SECRET vào $target (giá trị không in ra). Realm htx đã nhập thì thêm client agrigreen-htx-accounts (docs/runbooks/htx-realm-move.md)."
+    }
     # G3 (ADR-0018): tài khoản RabbitMQ riêng của vhost mkg.internal.
     $have = [System.IO.File]::ReadAllText($target)
     if ($have -notmatch '(?m)^AMQP_INTERNAL_PASSWORD=') {
@@ -53,6 +61,7 @@ $lines = @(
     "AG_VAULT_BLIND_KEY='$(New-B64 32)'"
     "AG_ANCHOR_SIGNING_KEY='$(New-B64 32)'"
     "AG_KC_CLIENT_SECRET=$(New-Hex 32)"
+    "AG_KC_HTX_CLIENT_SECRET=$(New-Hex 32)"
     '# Public API (G5, docker compose --profile phasek): pepper HMAC khóa API phiên bản 1 (ADR-0022 mục 4, ≥ 32 byte).'
     "AG_APIKEY_PEPPER_V1=$(New-Hex 32)"
     '# Sao lưu (docker-compose.backup.yml): mã hóa kho pgBackRest, kho S3 thứ hai với danh tính ghi/đọc tách biệt.'

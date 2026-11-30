@@ -27,11 +27,37 @@ Các tài khoản này xử lý tay: tách thành hai tài khoản, hoặc giữ
 ## Điều kiện trước khi chạy thật
 
 1. Bản có realm `htx` đã triển khai: realm đã nhập, `AG_OIDC_HTX_ISSUER` đặt cho api-platform và identity-vault.
-2. pf/accounts quản lý tài khoản `coop_manager`/`farmer` ở realm `htx` (#335). Thiếu bước này thì tạo, khóa, kích hoạt tài khoản HTX sau khi chuyển vẫn đi vào realm `agrigreen`.
+2. pf/accounts quản lý tài khoản `coop_manager`/`farmer` ở realm `htx` (#335): api-platform và worker có `AG_KC_HTX_*` (mục "pf/accounts với realm htx" bên dưới). Thiếu bước này thì tạo, khóa, kích hoạt tài khoản HTX sau khi chuyển vẫn đi vào realm `agrigreen`.
 3. App HTX và web `/htx` có bản build trỏ issuer realm `htx`:
    - htx-app: client `agrigreen-htx-app`, cùng tên với client cũ;
    - web: `NEXT_PUBLIC_OIDC_ISSUER=https://auth.<domain>/realms/htx`, `NEXT_PUBLIC_OIDC_CLIENT_ID=htx-web`, và `AG_HTX_WEB_PUBLIC_URL` cho Keycloak.
 4. Người dùng xác nhận thời điểm. Báo trước cho HTX vì phiên đăng nhập cũ sẽ mất.
+
+## pf/accounts với realm htx (#335)
+
+pf/accounts dùng hai tài khoản dịch vụ Keycloak Admin REST trên cùng instance (`keycloak.Realms`):
+
+- realm `htx`: tạo, khóa, mở, kích hoạt tài khoản chỉ có vai `coop_manager`/`farmer`;
+- realm `agrigreen`: mọi tài khoản khác.
+
+Thao tác theo id tra realm `htx` trước, không có thì dùng `agrigreen`. Vì vậy trước, trong và sau khi chuyển, pf/accounts luôn thao tác đúng nơi tài khoản đang ở. Tìm kiếm, danh sách và kiểm trùng phủ cả hai realm. Thêm vai ngoài hệ HTX cho tài khoản realm `htx` bị từ chối (`accounts.role_not_grantable`). Đổi realm chỉ qua công cụ này.
+
+Biến môi trường của api-platform và worker, ngoài `AG_KC_*` sẵn có:
+
+| Biến | Giá trị Compose | Ghi chú |
+|---|---|---|
+| `AG_KC_HTX_REALM` | `htx` | Không đặt thì dùng một realm như cũ. |
+| `AG_KC_HTX_CLIENT_ID` | `agrigreen-htx-accounts` | Client dịch vụ của realm `htx`, có `manage-users`, `view-users`, `query-users`, `view-events`. |
+| `AG_KC_HTX_CLIENT_SECRET` | từ `.env` | `scripts/gen-dev-secrets` sinh. Keycloak đọc cùng biến khi nhập realm. |
+| `AG_KC_HTX_ACTIONS_CLIENT_ID` | `htx-web` | Client của email hành động và liên kết kích hoạt. |
+| `AG_KC_HTX_ACTIONS_REDIRECT_URI`, `AG_KC_HTX_ACTION_LINK_URL` | không đặt | Tương ứng với `AG_KC_ACTIONS_REDIRECT_URI`, `AG_KC_ACTION_LINK_URL` của realm `htx`. |
+
+Realm chỉ được nhập khi chưa có. Nếu realm `htx` đã nhập trước #335, phải thêm client `agrigreen-htx-accounts` trước khi đặt `AG_KC_HTX_*`. Nếu không, pf/accounts trả 503 vì không lấy được token realm `htx`. Cách thêm:
+
+1. Chạy `scripts/gen-dev-secrets` để sinh `AG_KC_HTX_CLIENT_SECRET`.
+2. Dùng `partialImport` vào realm `htx`, với client và service account lấy từ `deploy/compose/keycloak/htx-realm.json`. Thay `${AG_KC_HTX_CLIENT_SECRET}` bằng giá trị trong `.env`. Không ghi giá trị này vào tệp nào được commit.
+
+CI kiểm với Keycloak thật ở job `compose-smoke`, bước "pf/accounts quản lý tài khoản HTX ở realm htx". Admin API liệt kê, đọc, khóa và mở tài khoản ở cả hai realm, và ghi đúng realm.
 
 ## Các bước
 
