@@ -79,6 +79,12 @@
       "enabled": true,
       "serviceAccountClientId": "agrigreen-htx-connector",
       "realmRoles": ["htx_anchor_sync", "htx_plot_import"]
+    },
+    {
+      "username": "service-account-agrigreen-htx-accounts",
+      "enabled": true,
+      "serviceAccountClientId": "agrigreen-htx-accounts",
+      "clientRoles": { "realm-management": ["manage-users", "view-users", "query-users", "view-events"] }
     }
   ],
   "defaultRole": { "name": "default-roles-htx", "composite": true },
@@ -269,6 +275,20 @@
       "implicitFlowEnabled": false,
       "directAccessGrantsEnabled": false,
       "defaultClientScopes": ["basic", "roles", "agrigreen-claims"]
+    },
+    {
+      "clientId": "agrigreen-htx-accounts",
+      "name": "Tài khoản dịch vụ pf/accounts ở realm htx — Keycloak Admin REST (#335)",
+      "description": "Quản lý tài khoản coop_manager/farmer: manage-users, view-users, query-users, view-events. Bí mật từ AG_KC_HTX_CLIENT_SECRET lúc nhập realm (scripts/gen-dev-secrets). Không đăng nhập người dùng.",
+      "enabled": true,
+      "publicClient": false,
+      "clientAuthenticatorType": "client-secret",
+      "secret": "${AG_KC_HTX_CLIENT_SECRET}",
+      "serviceAccountsEnabled": true,
+      "standardFlowEnabled": false,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "defaultClientScopes": ["basic", "roles"]
     }
   ]
 }

@@ -60,6 +60,10 @@ func runContract(t *testing.T, d port.Directory, mem *Memory) {
 	if len(page) != 1 || page[0].ID != idB {
 		t.Fatalf("phân trang first/max: %v", page)
 	}
+	// #335: đếm theo thuộc tính (Realms dùng khi phân trang qua hai realm), bỏ qua First/Max.
+	if n, err := d.(RealmDirectory).CountUsers(ctx, port.Query{Attributes: attrs, First: 1, Max: 1}); err != nil || n != 2 {
+		t.Fatalf("đếm theo tenant+org: %d %v", n, err)
+	}
 	byName, _ := d.FindUsers(ctx, port.Query{Username: "CAN-BO-A", Max: 1})
 	if len(byName) != 1 || byName[0].ID != idA {
 		t.Fatalf("tìm chính xác username: %d", len(byName))
