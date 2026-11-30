@@ -27,7 +27,7 @@ Nguồn: [g1-conventions §1, §6](../../docs/dev/g1-conventions.md), [modules.m
 - Trong SQL của mã: cấm `SET ROLE`, `SET SESSION`, `SET <biến>`, `RESET`, `set_config(…, false)` (`agnosessionset`). Biến cục bộ dùng `SET LOCAL` / `set_config(…, true)`.
 - Không `DELETE FROM` / `TRUNCATE` trong `internal/platform`, `internal/mkg` (`agnoharddelete`) — "xóa" là trạng thái ngừng dùng hoặc bản ghi bù, kèm lý do.
 
-## Ranh giới (máy chặn: `archlint`, `golangci-lint depguard`, `knboundary`)
+## Ranh giới (máy chặn: `archlint`, `golangci-lint depguard`, `knboundary`, `sysboundary`)
 
 - Gọi chéo module chỉ qua `port/` của module kia; vault chỉ qua `internal/vault/identity/client` (R-04).
 - `platform/`, `kn/` không import `mkg/`; `mkg/` không import `platform/`, `kn/` (R-03).

@@ -1,0 +1,66 @@
+# Ranh giới giữa các hệ dùng chung nền tảng — cấu hình của cổng `go run ./tools/sysboundary` (gói
+# NDC-MKG-BOUNDARY-GATE #325). Căn cứ: báo cáo rà soát #324 docs/kn/tach-he-thong/mkg-ranh-gioi-2026-11.md mục 1 (xếp
+# module), mục 2 (cạnh D-xx), mục 6 (người dùng quyết 30/11/2026: CGH là hệ thứ tư; pf/simulation thuộc MKG;
+# pf/waterway và pf/mrv thuộc lõi); ADR-0061 bổ sung 30/11/2026.
+#
+# Mô hình: mỗi hệ (htx, mkg, cgh) chỉ dựa vào lõi (core); lõi không dựa vào hệ nào; hệ không dựa vào nhau — trao đổi qua
+# hợp đồng của lõi (view _pub do chủ dữ liệu công bố, sự kiện contracts/events, cổng tích hợp). Hướng CẤM: hệ → hệ khác,
+# lõi → hệ. Quy tắc (mã Go không phải _test.go; mỗi cạnh đang có ghi ở baseline.yaml, chỉ được co lại):
+#   import  package của module hệ A import package của module thuộc hệ cấm với A (kể cả port/). Tính theo tệp.
+#   sql     chuỗi SQL trong Go của module hệ A đọc schema/view của hệ cấm — tính cả view mang tên hệ được phép nhưng
+#           đọc bảng của hệ cấm (vd view lõi pf_geo_pub.v1_plot_* đọc pf_coop).
+#   view    view tạo trong migration (schema chủ hệ A) đọc quan hệ của hệ cấm. Migration đi theo thứ tự tên tệp từng cụm
+#           và theo ALTER TABLE … SET SCHEMA (view bám OID nên đi theo bảng — W3.3, pf 000132).
+#   wire    tệp gốc lắp ráp (composition_roots) import module của từ hai hệ không phải lõi trở lên: ghép trong tiến
+#           trình giữa các hệ. Thô, theo tệp; to là tập hệ nối bằng "+".
+#   name    tên khái niệm riêng của một hệ (foreign_names: hằng chuỗi hoặc tên khai báo cấp gói) ở module hệ khác.
+
+# Hệ → thư mục module (khớp tiền tố dài nhất). Module dưới internal/{platform,mkg,vault} chưa xếp hệ làm công cụ báo
+# lỗi: module mới phải chọn hệ ở đây.
+systems:
+  htx:
+    - internal/platform/cooperative
+  mkg:
+    - internal/mkg
+    - internal/platform/cropcycle
+    - internal/platform/simulation
+  cgh:
+    - internal/platform/mechanization
+  core:
+    - internal/platform/accounts
+    - internal/platform/apiclient
+    - internal/platform/content
+    - internal/platform/evidence
+    - internal/platform/export
+    - internal/platform/extdata
+    - internal/platform/forms
+    - internal/platform/geo
+    - internal/platform/guestlink
+    - internal/platform/kref
+    - internal/platform/masterdata
+    - internal/platform/metering
+    - internal/platform/metrics
+    - internal/platform/mrv
+    - internal/platform/notify
+    - internal/platform/party
+    - internal/platform/reports
+    - internal/platform/sync
+    - internal/platform/waterway
+    - internal/platform/workflow
+    - internal/vault
+
+# Ngoài phạm vi: hệ Khuyến nông có cổng riêng tools/knboundary (ADR-0055) và đang chuyển sang APP_KN_v1.0 (PA1).
+out_of_scope:
+  - internal/kn
+
+# Gốc lắp ráp: chỉ xét quy tắc wire.
+composition_roots:
+  - cmd
+
+# Tên khái niệm riêng của hệ (D-40): vai đối tác, loại cấp quyền và port của van MKG ↔ HTX.
+foreign_names:
+  mkg_sync: mkg
+  htx_collection_responses: mkg
+  ValveGrants: mkg
+
+migrations_root: migrations

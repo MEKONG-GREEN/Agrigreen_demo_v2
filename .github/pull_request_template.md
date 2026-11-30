@@ -21,6 +21,7 @@
 | `go run ./tools/archlint ./...` · `modgen -check` · `contractcheck` · `docscheck` | |
 | `go run ./tools/migratecheck -base origin/dev migrations` | |
 | `go run ./tools/knboundary -base origin/dev` | |
+| `go run ./tools/sysboundary -base origin/dev` | |
 | `golangci-lint run ./...` | |
 | `go test -v -count=1 -p 1 <gói>` (dev-env / pg-ephemeral) | `--- PASS` … |
 | web: `check:api` · `lint` · `tsc --noEmit` · `vitest run` · `build:mock` | |
