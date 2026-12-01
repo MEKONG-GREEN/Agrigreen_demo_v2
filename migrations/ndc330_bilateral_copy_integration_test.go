@@ -28,14 +28,16 @@ import (
 
 const seedPairEventSQL = `INSERT INTO pf_coop.bilateral_pair_event (id, tenant_id, stream_key, pair_id, htx_node_id, counterparty_tenant_id,
     author_side, action, reason, event_time, actor_ref, idem_key, rule_version)
-  VALUES ($1, $2, 'pair:' || $3::text, $3, $4, $5, 'b', $6, $7, now(), $8, 'pair:' || $3::text || ':' || $9::text, 'cooperative.bilateral.v1')`
+  VALUES ($1::uuid, $2::uuid, 'pair:' || $3::uuid::text, $3::uuid, $4::uuid, $5::uuid, 'b', $6::text, $7::text, now(), $8::uuid,
+    'pair:' || $3::uuid::text || ':' || $9::text, 'cooperative.bilateral.v1')`
 
 const seedRecordSQL = `INSERT INTO pf_coop.bilateral_record (id, tenant_id, stream_key, pair_id, htx_node_id, counterparty_tenant_id, contract,
     contract_version, record_ref, business_key, payload, payload_sha256, author_side, channel, client_id, batch_id, item_index, event_time,
     actor_ref, idem_key, rule_version)
-  VALUES ($1, $2, 'pair:' || $3::text, $3, $4, $5, $6, 1, $7, $8, $9::jsonb, encode(sha256(convert_to($9, 'UTF8')), 'hex'), $10,
-    CASE WHEN $10 = 'a' THEN 'api' ELSE 'app' END, CASE WHEN $10 = 'a' THEN gen_random_uuid() END, CASE WHEN $10 = 'a' THEN gen_random_uuid() END,
-    CASE WHEN $10 = 'a' THEN 0 END, now(), gen_random_uuid(), 'rec:' || $3::text || ':' || $6 || ':v1:' || $8, 'cooperative.bilateral.v1')`
+  VALUES ($1::uuid, $2::uuid, 'pair:' || $3::uuid::text, $3::uuid, $4::uuid, $5::uuid, $6::text, 1, $7::text, $8::text, $9::text::jsonb,
+    encode(sha256(convert_to($9::text, 'UTF8')), 'hex'), $10::text, CASE WHEN $10::text = 'a' THEN 'api' ELSE 'app' END,
+    CASE WHEN $10::text = 'a' THEN gen_random_uuid() END, CASE WHEN $10::text = 'a' THEN gen_random_uuid() END, CASE WHEN $10::text = 'a' THEN 0 END,
+    now(), gen_random_uuid(), 'rec:' || $3::uuid::text || ':' || $6::text || ':v1:' || $8::text, 'cooperative.bilateral.v1')`
 
 // execAs chạy q trong giao dịch có ngữ cảnh (app.tenant_id, app.node_id) của phía tác giả (vai migrator NOBYPASSRLS,
 // bảng FORCE RLS — chính sách hai bên quyết định WITH CHECK). Câu có RETURNING trả một số nguyên qua out (nil = bỏ qua).
@@ -75,6 +77,8 @@ func TestBilateralLedgerCopyToCore_NDC330(t *testing.T) {
 	ownerA, ownerB, mkg := ids.New(), ids.New(), ids.New()
 	n1, n2, n3 := ids.New(), ids.New(), ids.New()
 	for _, c := range []struct{ owner, node uuid.UUID }{{ownerA, n1}, {ownerA, n2}, {ownerB, n3}} {
+		execAs(t, pool, c.owner, uuid.Nil, nil, `INSERT INTO pf_party.org (tenant_id, ref, kind, code, name, admin_unit_code, active, last_event_id, last_seq)
+		  VALUES ($1, $2, 'cooperative', $3, 'HTX song phương (thử #330)', '89123', true, gen_random_uuid(), 1)`, c.owner, c.node, "N330-"+c.node.String()[28:])
 		execAs(t, pool, c.owner, uuid.Nil, nil, `INSERT INTO pf_coop.cooperative (tenant_id, org_ref) VALUES ($1, $2)`, c.owner, c.node)
 	}
 	type pairSeed struct {

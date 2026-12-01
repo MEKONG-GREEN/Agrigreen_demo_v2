@@ -43,7 +43,7 @@ type fixture struct {
 	iss    *authztest.FakeIssuer
 	app    *httptest.Server
 	mod    *cropcycle.Module
-	owner  *pgxpool.Pool // migrator — nạp lịch sử
+	owner  *pgxpool.Pool   // migrator — nạp lịch sử
 	db     tenant.Beginner // pool app_platform, giao dịch dưới r_cropcycle
 	clk    *clock.Fixed
 	tenant uuid.UUID

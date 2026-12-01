@@ -177,9 +177,8 @@ export type CoopSupportRequest = S["CoopSupportRequest"];
 export type SupportCategory = CoopSupportRequest["category"];
 
 // pf/cropcycle G3-2 — thu gom rơm MKG phía HTX (van collection_schedule / htx_collection_statement)
-export type HtxCollectionSchedule = S["HtxCollectionSchedule"];
-export type HtxCollectionStatement = S["HtxCollectionStatement"];
-export type HtxCollectionResponse = S["HtxCollectionResponse"];
+export type BilateralPair = S["BilateralPair"];
+export type BilateralRecord = S["BilateralRecord"];
 
 // pf/masterdata — nhập danh mục (Admin)
 export type CatalogImportResult = AS["CatalogImportResult"];

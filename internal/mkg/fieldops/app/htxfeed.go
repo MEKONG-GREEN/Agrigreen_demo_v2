@@ -39,7 +39,9 @@ type htxConfirmation struct {
 }
 
 // ConfirmationIdemKey là khóa chống trùng của xác nhận kênh platform lấy từ feed của cặp.
-func ConfirmationIdemKey(confirmationRef uuid.UUID) string { return "bilateral:" + confirmationRef.String() }
+func ConfirmationIdemKey(confirmationRef uuid.UUID) string {
+	return "bilateral:" + confirmationRef.String()
+}
 
 // applyConfirmation áp một bản ghi htx_roll_confirmation (record là JSON chuẩn đã kiểm hợp đồng) trong giao dịch tx của
 // trang feed. Trả true khi ghi được htx_confirmation mới. Bỏ qua (false, nil): đã áp (phát lại / lượt trước), bảng kê

@@ -4681,11 +4681,10 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Quản lý HTX xác nhận hoặc tranh chấp bảng kê — RB-6 chiều mua, G3-2
-         * @description Chỉ `coop_manager` của đúng HTX. `revision` phải là bản hiện hành (409 `cropcycle.collection_statement_stale`).
-         *     `confirmed`: số HTX = số MKG. `disputed`: bắt buộc `htx_rolls` (≠ số MKG) và `reason` 10–500 ký tự, không chứa SĐT/CCCD.
-         *     Đã có phản hồi cho cùng revision → bắt buộc `reason`; bản mới thay bản trước (sổ chỉ ghi thêm, `supersedes_id`).
-         *     MKG kéo phản hồi về qua `GET /v1/partner/htx-collection/responses` (ADR-0020).
+         * Ngừng — van thu gom đã đóng (NDC-MKG-VALVE-BILATERAL
+         * @deprecated
+         * @description Van `collection_*` thôi nhận ghi (báo cáo #324 D-21, D-30): quản lý HTX xác nhận / phản đối số cuộn qua sổ song phương
+         *     ở lõi `POST /v1/bilateral/confirmations` (bản ghi `htx_roll_confirmation`). Route giữ để bên gọi cũ nhận lỗi rõ ràng.
          */
         post: operations["respondHtxCollectionStatement"];
         delete?: never;
@@ -4702,9 +4701,10 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Bí danh của GET /v1/partner/htx-collection/responses (ADR-0020)
-         * @description Giữ để tương thích G3-2. Cùng kiểm cấp quyền chia sẻ `htx_collection_responses`, cùng sổ đọc, cùng dữ liệu với
-         *     `GET /v1/partner/htx-collection/responses`. MKG dùng đường của bề mặt đối tác.
+         * Ngừng — bí danh của GET /v1/partner/htx-collection/responses, luôn 410 cropcycle.valve_closed (#330)
+         * @deprecated
+         * @description Van thu gom đã đóng (NDC-MKG-VALVE-BILATERAL #330): MKG đọc phản hồi của HTX qua feed của cặp
+         *     `GET /v1/feeds/bilateral?pair=…` trên cổng tích hợp.
          */
         get: operations["listHtxCollectionResponseFeed"];
         put?: never;
@@ -4834,10 +4834,11 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Luồng phản hồi của HTX cho MKG kéo về (loại htx_collection_responses, RB-6 chiều mua, ADR-0020)
-         * @description Đọc ở tenant bên cấp; chỉ phản hồi thuộc bảng kê do chính tenant người gọi gửi qua van (`source_tenant_id`); không có
-         *     người phản hồi. Con trỏ `after` = `cursor` cuối (tăng dần, không bỏ sót dòng commit muộn). MKG ghi mỗi dòng thành
-         *     `mkg_fieldops.htx_confirmation` kênh `platform` (idempotent).
+         * Ngừng — luồng phản hồi của HTX qua van đã đóng, luôn 410 cropcycle.valve_closed (NDC-MKG-VALVE-BILATERAL
+         * @deprecated
+         * @description Van thu gom `collection_*` thôi nhận ghi (báo cáo #324 D-30): MKG đọc phản hồi của HTX qua feed của cặp
+         *     `GET /v1/feeds/bilateral?pair=…` trên cổng tích hợp (khóa API). Route giữ để middleware ngừng dùng gắn `Deprecation`
+         *     và `Link: </v1/feeds/bilateral>; rel="successor-version"` (ADR-0033 §7.2).
          */
         get: operations["listPartnerHtxCollectionResponses"];
         put?: never;
@@ -36715,65 +36716,21 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody: {
-            content: {
-                "application/json": {
-                    revision: number;
-                    /** @enum {string} */
-                    outcome: "confirmed" | "disputed";
-                    htx_rolls?: number | null;
-                    reason?: string;
-                };
-            };
-        };
+        requestBody?: never;
         responses: {
-            /** @description Đã ghi phản hồi (gọi lặp cùng Idempotency-Key → phản hồi như lần đầu) */
-            201: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        response: components["schemas"]["HtxCollectionResponse"];
-                        statement: components["schemas"]["HtxCollectionStatement"];
-                    };
-                };
-            };
-            403: components["responses"]["Problem"];
-            404: components["responses"]["Problem"];
-            409: components["responses"]["Problem"];
-            422: components["responses"]["Problem"];
+            410: components["responses"]["Problem"];
         };
     };
     listHtxCollectionResponseFeed: {
         parameters: {
-            query?: {
-                /**
-                 * @description Tenant BÊN CẤP (ADR-0020) — không phải tenant người gọi (tenant người gọi luôn lấy từ token, R-16). Vắng mặt → chỉ nhận
-                 *     khi đúng một bên cấp có loại dữ liệu này (nhiều bên cấp → 422 party.share_grantor_ambiguous).
-                 */
-                grantor?: components["parameters"]["PartnerGrantor"];
-                after?: number;
-                limit?: number;
-            };
+            query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
         requestBody?: never;
         responses: {
-            /** @description Một trang luồng */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HtxCollectionResponseFeedPage"];
-                };
-            };
-            403: components["responses"]["Problem"];
-            422: components["responses"]["Problem"];
-            503: components["responses"]["Problem"];
+            410: components["responses"]["Problem"];
         };
     };
     listPartnerGrants: {
@@ -36971,33 +36928,14 @@ export interface operations {
     };
     listPartnerHtxCollectionResponses: {
         parameters: {
-            query?: {
-                /**
-                 * @description Tenant BÊN CẤP (ADR-0020) — không phải tenant người gọi (tenant người gọi luôn lấy từ token, R-16). Vắng mặt → chỉ nhận
-                 *     khi đúng một bên cấp có loại dữ liệu này (nhiều bên cấp → 422 party.share_grantor_ambiguous).
-                 */
-                grantor?: components["parameters"]["PartnerGrantor"];
-                after?: number;
-                limit?: number;
-            };
+            query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
         requestBody?: never;
         responses: {
-            /** @description Một trang luồng */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HtxCollectionResponseFeedPage"];
-                };
-            };
-            403: components["responses"]["Problem"];
-            422: components["responses"]["Problem"];
-            503: components["responses"]["Problem"];
+            410: components["responses"]["Problem"];
         };
     };
     connectorImportSharedPlots: {

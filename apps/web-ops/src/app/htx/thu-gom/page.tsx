@@ -1,64 +1,72 @@
 "use client";
 
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { unwrap } from "@/api/client";
-import { newIdempotencyKey } from "@/api/idempotency";
-import { collectPages } from "@/api/pagination";
+import { newIdempotencyKey, uuidv7 } from "@/api/idempotency";
 import type { ApiProblem } from "@/api/problem";
-import type { HtxCollectionStatement } from "@/api/types";
+import type { BilateralPair, BilateralRecord } from "@/api/types";
 import { useAuth } from "@/auth/AuthProvider";
 import { Dialog } from "@/components/Dialog";
 import { Icon } from "@/components/Icon";
 import { ProblemAlert } from "@/components/ProblemAlert";
 import { Empty, Loading, PageHead } from "@/components/ui";
-import { responseBody, SCHEDULE_STATUS, STATEMENT_STATE, statementState, summarizeStatements, validateResponse, type ResponseDraft } from "@/htx/collection";
-import { CoopPicker, useHtxScope } from "@/htx/scope";
+import {
+  confirmationBody,
+  deriveCollection,
+  SCHEDULE_STATUS,
+  STATEMENT_STATE,
+  statementState,
+  summarizeStatements,
+  validateResponse,
+  type CollectionStatement,
+  type ResponseDraft,
+} from "@/htx/collection";
 import { formatDate, formatDateTime } from "@/lib/format";
 import { toApiProblem, useAsync } from "@/lib/useAsync";
 
+const PAGE = 1000;
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 /**
- * Thu gom rơm MKG phía HTX (G3-2, RB-6 chiều mua). MKG gửi lịch gom và bảng kê số cuộn đã gom
- * trên từng thửa qua van công bố; quản lý HTX xác nhận hoặc tranh chấp (số cuộn + lý do) theo
- * bản mới nhất — MKG kéo phản hồi về qua Application API công khai. Chỉ số cuộn: không có khối
- * lượng cân, giá hay khách hàng của MKG.
+ * Thu gom rơm MKG phía HTX (G3-2, RB-6 chiều mua) trên sổ song phương ở lõi (NDC-MKG-VALVE-BILATERAL #330, ADR-0034):
+ * MKG ghi lịch gom và bảng kê số cuộn đã gom trên từng lô vào cặp song phương của HTX; quản lý HTX xác nhận hoặc phản đối
+ * (số cuộn + lý do) theo bản mới nhất — MKG đọc phản hồi qua feed của cặp. Chỉ hai bên của cặp thấy; chỉ số cuộn: không có
+ * khối lượng cân, giá hay khách hàng của MKG.
  */
 export default function CollectionPage() {
   const { api } = useAuth();
-  const scope = useHtxScope();
   const [status, setStatus] = useState<"" | "pending" | "confirmed" | "disputed">("");
-  const [open, setOpen] = useState<HtxCollectionStatement | null>(null);
+  const [open, setOpen] = useState<CollectionStatement | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
-  const schedules = useAsync(
-    () =>
-      collectPages(
-        (cursor) => unwrap(api.GET("/v1/cropcycle/htx-collection/schedules", { params: { query: { cooperative_ref: scope.coopRef || undefined, cursor, limit: 200 } } })),
-        500,
-      ),
-    [api, scope.coopRef],
-  );
-  const statements = useAsync(
-    () =>
-      collectPages(
-        (cursor) =>
-          unwrap(
-            api.GET("/v1/cropcycle/htx-collection/statements", {
-              params: { query: { cooperative_ref: scope.coopRef || undefined, status: status || undefined, cursor, limit: 200 } },
-            }),
-          ),
-        1000,
-      ),
-    [api, scope.coopRef, status],
-  );
-  const items = statements.data ?? [];
-  const sum = summarizeStatements(items);
+  const pairs = useAsync(async () => (await unwrap(api.GET("/v1/bilateral/pairs", {}))).items, [api]);
+  const records = useAsync(async () => {
+    const out: BilateralRecord[] = [];
+    for (const p of pairs.data ?? []) {
+      for (let after = 0; ; ) {
+        const pg = await unwrap(api.GET("/v1/bilateral/pairs/{pair_id}/records", { params: { path: { pair_id: p.pair_id }, query: { after, limit: PAGE } } }));
+        out.push(...pg.items);
+        if (pg.items.length < PAGE) break;
+        after = pg.next_after;
+      }
+    }
+    return out;
+  }, [api, pairs.data]);
+  const derived = useMemo(() => deriveCollection(records.data ?? []), [records.data]);
+  const items = derived.statements.filter((s) => {
+    const st = statementState(s);
+    return !status || (status === "pending" ? st === "pending" || st === "revised" : st === status);
+  });
+  const sum = summarizeStatements(derived.statements);
+  const active = (pairs.data ?? []).filter((p) => p.active);
 
   return (
     <>
-      <PageHead title="Thu gom rơm MKG" subtitle="Lịch gom và bảng kê số cuộn Mekong Green gửi cho HTX — xác nhận hoặc tranh chấp số cuộn đã gom trên từng lô" />
+      <PageHead title="Thu gom rơm MKG" subtitle="Lịch gom và bảng kê số cuộn Mekong Green gửi cho HTX — xác nhận hoặc phản đối số cuộn đã gom trên từng lô" />
       <div className="alert alert-info small" style={{ marginBottom: 14 }} role="note">
         <Icon name="info" />
         <span>
-          Bảng kê chỉ có số cuộn MKG đã xếp ghe/xe trên từng lô. Khi MKG sửa số, bảng kê có phiên bản mới và HTX cần xác nhận lại. Phản hồi được gửi về MKG để đối soát chiều mua.
+          Dữ liệu thu gom là sổ song phương giữa HTX và Mekong Green: chỉ hai bên thấy. Bảng kê chỉ có số cuộn MKG đã xếp ghe/xe trên từng lô; khi MKG
+          sửa số, bảng kê có phiên bản mới và HTX cần xác nhận lại. Phản hồi được MKG đọc để đối soát chiều mua.
         </span>
       </div>
       {notice ? (
@@ -67,16 +75,39 @@ export default function CollectionPage() {
         </div>
       ) : null}
 
+      <section className="card sec" aria-labelledby="pair-h">
+        <h2 id="pair-h" className="h3">
+          Cặp song phương
+        </h2>
+        {pairs.error ? <ProblemAlert problem={pairs.error} onRetry={pairs.reload} /> : null}
+        {pairs.loading && !pairs.data ? <Loading /> : null}
+        {(pairs.data ?? []).length > 0 ? (
+          <ul className="small" aria-label="Cặp song phương của HTX">
+            {(pairs.data ?? []).map((p: BilateralPair) => (
+              <li key={p.pair_id}>
+                Đối tác {p.counterparty_tenant_id.slice(0, 8)} —{" "}
+                {p.active ? `đang hiệu lực từ ${p.since ? formatDateTime(p.since) : "—"}` : `đã chấm dứt ${p.terminated_at ? formatDateTime(p.terminated_at) : ""}`}
+              </li>
+            ))}
+          </ul>
+        ) : null}
+        {pairs.data && active.length === 0 ? (
+          <EstablishPair
+            onDone={() => {
+              setNotice("Đã lập cặp song phương — MKG gửi được lịch gom và bảng kê cho HTX.");
+              pairs.reload();
+            }}
+          />
+        ) : null}
+      </section>
+
       <section className="card sec" aria-labelledby="sched-h">
         <h2 id="sched-h" className="h3">
           Lịch gom
         </h2>
-        <div className="row" style={{ marginBottom: 10 }}>
-          <CoopPicker scope={scope} />
-        </div>
-        {schedules.error ? <ProblemAlert problem={schedules.error} onRetry={schedules.reload} /> : null}
-        {schedules.loading && !schedules.data ? <Loading /> : null}
-        {(schedules.data ?? []).length > 0 ? (
+        {records.error ? <ProblemAlert problem={records.error} onRetry={records.reload} /> : null}
+        {records.loading && !records.data ? <Loading /> : null}
+        {derived.schedules.length > 0 ? (
           <div className="tbl-wrap">
             <table className="tbl">
               <caption className="sr-only">Lịch gom rơm của MKG</caption>
@@ -85,23 +116,21 @@ export default function CollectionPage() {
                   <th scope="col">Khung ngày gom</th>
                   <th scope="col">Xã</th>
                   <th scope="col">Trạng thái</th>
-                  {scope.isManager ? null : <th scope="col">HTX</th>}
                   <th scope="col">Cập nhật</th>
                 </tr>
               </thead>
               <tbody>
-                {(schedules.data ?? []).map((s) => (
-                  <tr key={s.schedule_ref}>
+                {derived.schedules.map((s) => (
+                  <tr key={s.scheduleRef}>
                     <td>
-                      {formatDate(s.window_from)} – {formatDate(s.window_to)}
+                      {formatDate(s.windowFrom)} – {formatDate(s.windowTo)}
                     </td>
-                    <td>{s.commune_code}</td>
+                    <td>{s.communeCode}</td>
                     <td>
-                      <span className={`chip ${SCHEDULE_STATUS[s.status].cls}`}>{SCHEDULE_STATUS[s.status].text}</span>
+                      <span className={`chip ${SCHEDULE_STATUS[s.status]?.cls ?? "c-info"}`}>{SCHEDULE_STATUS[s.status]?.text ?? s.status}</span>
                     </td>
-                    {scope.isManager ? null : <td>{scope.coopName(s.cooperative_ref)}</td>}
                     <td className="small mute">
-                      {formatDateTime(s.published_at)} · bản {s.revision}
+                      {formatDateTime(s.recordedAt)} · bản {s.revision}
                     </td>
                   </tr>
                 ))}
@@ -109,7 +138,7 @@ export default function CollectionPage() {
             </table>
           </div>
         ) : null}
-        {!schedules.loading && !schedules.error && (schedules.data ?? []).length === 0 ? <Empty>Chưa có lịch gom của MKG.</Empty> : null}
+        {records.data && derived.schedules.length === 0 ? <Empty>Chưa có lịch gom của MKG.</Empty> : null}
       </section>
 
       <section className="card sec" aria-labelledby="stmt-h">
@@ -130,8 +159,6 @@ export default function CollectionPage() {
             {sum.total} bảng kê · {sum.pending} chờ xác nhận{sum.disputed ? ` · ${sum.disputed} tranh chấp` : ""} · {sum.rolls.toLocaleString("vi-VN")} cuộn
           </span>
         </form>
-        {statements.error ? <ProblemAlert problem={statements.error} onRetry={statements.reload} /> : null}
-        {statements.loading && !statements.data ? <Loading /> : null}
         {items.length > 0 ? (
           <div className="tbl-wrap">
             <table className="tbl">
@@ -149,13 +176,13 @@ export default function CollectionPage() {
               <tbody>
                 {items.map((s) => {
                   const st = statementState(s);
+                  const pairActive = active.some((p) => p.pair_id === s.pairId);
                   return (
-                    <tr key={s.statement_ref}>
+                    <tr key={s.statementRef}>
                       <td>
-                        <b>{s.plot_code ?? s.plot_ref.slice(0, 8)}</b>
-                        {scope.isManager ? null : <div className="mute small">{scope.coopName(s.cooperative_ref)}</div>}
+                        <b>{s.plotRef.slice(0, 8)}</b>
                       </td>
-                      <td>{formatDate(s.collected_on)}</td>
+                      <td>{formatDate(s.collectedOn)}</td>
                       <td>
                         {s.rolls.toLocaleString("vi-VN")} cuộn
                         <div className="mute small">bản {s.revision}</div>
@@ -166,7 +193,7 @@ export default function CollectionPage() {
                       <td className="small">
                         {s.response ? (
                           <>
-                            {s.response.outcome === "confirmed" ? "Xác nhận" : `Tranh chấp: HTX đếm ${s.response.htx_rolls} cuộn`} (bản {s.response.revision})
+                            {s.response.outcome === "confirmed" ? "Xác nhận" : `Tranh chấp: HTX đếm ${s.response.htxRolls ?? "?"} cuộn`} (bản {s.response.revision})
                             {s.response.reason ? <div className="mute">Lý do: {s.response.reason}</div> : null}
                           </>
                         ) : (
@@ -174,12 +201,12 @@ export default function CollectionPage() {
                         )}
                       </td>
                       <td>
-                        {scope.isManager ? (
-                          <button type="button" className="btn btn-o btn-sm" onClick={() => setOpen(s)} aria-label={`Phản hồi bảng kê lô ${s.plot_code ?? s.plot_ref}`}>
+                        {pairActive ? (
+                          <button type="button" className="btn btn-o btn-sm" onClick={() => setOpen(s)} aria-label={`Phản hồi bảng kê lô ${s.plotRef.slice(0, 8)}`}>
                             {st === "pending" || st === "revised" ? "Xác nhận / tranh chấp" : "Sửa phản hồi"}
                           </button>
                         ) : (
-                          <span className="mute small">Chỉ quản lý HTX phản hồi</span>
+                          <span className="mute small">Cặp đã chấm dứt</span>
                         )}
                       </td>
                     </tr>
@@ -189,7 +216,7 @@ export default function CollectionPage() {
             </table>
           </div>
         ) : null}
-        {!statements.loading && !statements.error && items.length === 0 ? <Empty>Chưa có bảng kê số cuộn.</Empty> : null}
+        {records.data && items.length === 0 ? <Empty>Chưa có bảng kê số cuộn.</Empty> : null}
       </section>
 
       {open ? (
@@ -199,37 +226,21 @@ export default function CollectionPage() {
           onDone={(msg) => {
             setOpen(null);
             setNotice(msg);
-            statements.reload();
+            records.reload();
           }}
-          onStale={() => statements.reload()}
         />
       ) : null}
     </>
   );
 }
 
-function RespondDialog({
-  statement: s,
-  onClose,
-  onDone,
-  onStale,
-}: {
-  statement: HtxCollectionStatement;
-  onClose: () => void;
-  onDone: (msg: string) => void;
-  onStale: () => void;
-}) {
+function EstablishPair({ onDone }: { onDone: () => void }) {
   const { api } = useAuth();
-  const [d, setD] = useState<ResponseDraft>({ outcome: "confirmed", htxRolls: "", reason: "" });
-  const [touched, setTouched] = useState(false);
+  const [tenant, setTenant] = useState("");
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<ApiProblem | null>(null);
-  const [key, setKey] = useState(newIdempotencyKey);
-  const err = validateResponse(s, d);
-  const edit = (patch: Partial<ResponseDraft>) => {
-    setD((x) => ({ ...x, ...patch }));
-    setKey(newIdempotencyKey());
-  };
+  const [touched, setTouched] = useState(false);
+  const err = UUID.test(tenant.trim()) ? null : "Nhập mã tenant của Mekong Green (UUID do MKG cung cấp).";
   const submit = async () => {
     setTouched(true);
     if (err) return;
@@ -237,23 +248,71 @@ function RespondDialog({
     setProblem(null);
     try {
       await unwrap(
-        api.POST("/v1/cropcycle/htx-collection/statements/{ref}/responses", {
-          params: { path: { ref: s.statement_ref }, header: { "Idempotency-Key": key } },
-          body: responseBody(s, d),
+        api.POST("/v1/bilateral/pairs", { params: { header: { "Idempotency-Key": newIdempotencyKey() } }, body: { counterparty_tenant_id: tenant.trim() } }),
+      );
+      onDone();
+    } catch (e) {
+      setProblem(toApiProblem(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <form className="row" aria-label="Lập cặp song phương" style={{ alignItems: "flex-end" }} onSubmit={(e) => (e.preventDefault(), void submit())}>
+      <div className="field">
+        <label htmlFor="pair-tenant">Mã tenant Mekong Green</label>
+        <input id="pair-tenant" className="input" value={tenant} aria-invalid={touched && !!err} aria-describedby="pair-err" onChange={(e) => setTenant(e.target.value)} />
+      </div>
+      <button type="submit" className="btn btn-p btn-sm" disabled={busy}>
+        {busy ? "Đang lập…" : "Lập cặp với MKG"}
+      </button>
+      {touched && err ? (
+        <span id="pair-err" className="err" role="alert">
+          {err}
+        </span>
+      ) : null}
+      {problem ? <ProblemAlert problem={problem} /> : null}
+    </form>
+  );
+}
+
+function RespondDialog({ statement: s, onClose, onDone }: { statement: CollectionStatement; onClose: () => void; onDone: (msg: string) => void }) {
+  const { api } = useAuth();
+  const [d, setD] = useState<ResponseDraft>({ outcome: "confirmed", htxRolls: "", reason: "" });
+  const [touched, setTouched] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState<ApiProblem | null>(null);
+  const [key, setKey] = useState(newIdempotencyKey);
+  const [ref, setRef] = useState(() => uuidv7());
+  const err = validateResponse(s, d);
+  const edit = (patch: Partial<ResponseDraft>) => {
+    setD((x) => ({ ...x, ...patch }));
+    setKey(newIdempotencyKey());
+    setRef(uuidv7());
+  };
+  const lot = s.plotRef.slice(0, 8);
+  const submit = async () => {
+    setTouched(true);
+    if (err) return;
+    setBusy(true);
+    setProblem(null);
+    try {
+      await unwrap(
+        api.POST("/v1/bilateral/confirmations", {
+          params: { header: { "Idempotency-Key": key } },
+          body: confirmationBody(s, d, ref, new Date().toISOString()),
         }),
       );
-      onDone(d.outcome === "confirmed" ? `Đã xác nhận ${s.rolls} cuộn — lô ${s.plot_code ?? ""}.` : `Đã gửi tranh chấp — lô ${s.plot_code ?? ""}.`);
+      onDone(d.outcome === "confirmed" ? `Đã xác nhận ${s.rolls} cuộn — lô ${lot}.` : `Đã gửi tranh chấp — lô ${lot}.`);
     } catch (e) {
-      const p = toApiProblem(e);
-      setProblem(p);
-      if (p.code === "cropcycle.collection_statement_stale") onStale();
+      setProblem(toApiProblem(e));
     } finally {
       setBusy(false);
     }
   };
   return (
     <Dialog
-      title={`Phản hồi bảng kê lô ${s.plot_code ?? s.plot_ref.slice(0, 8)}`}
+      title={`Phản hồi bảng kê lô ${lot}`}
       onClose={onClose}
       actions={
         <button type="button" className={`btn ${d.outcome === "disputed" ? "btn-d" : "btn-p"} btn-sm`} disabled={busy} onClick={() => void submit()}>
@@ -263,7 +322,7 @@ function RespondDialog({
     >
       <div className="stack" style={{ gap: 10 }}>
         <p className="small">
-          MKG ghi <b>{s.rolls} cuộn</b> gom ngày {formatDate(s.collected_on)} (bản {s.revision}).
+          MKG ghi <b>{s.rolls} cuộn</b> gom ngày {formatDate(s.collectedOn)} (bản {s.revision}).
         </p>
         <fieldset className="field">
           <legend>Kết quả</legend>

@@ -6586,65 +6586,29 @@ paths:
         "404": {$ref: "#/components/responses/Problem"}
   /v1/cropcycle/htx-collection/statements/{ref}/responses:
     post:
-      summary: Quản lý HTX xác nhận hoặc tranh chấp bảng kê — RB-6 chiều mua, G3-2
+      summary: Ngừng — van thu gom đã đóng (NDC-MKG-VALVE-BILATERAL #330), luôn 410 cropcycle.valve_closed
+      deprecated: true
       description: |
-        Chỉ `coop_manager` của đúng HTX. `revision` phải là bản hiện hành (409 `cropcycle.collection_statement_stale`).
-        `confirmed`: số HTX = số MKG. `disputed`: bắt buộc `htx_rolls` (≠ số MKG) và `reason` 10–500 ký tự, không chứa SĐT/CCCD.
-        Đã có phản hồi cho cùng revision → bắt buộc `reason`; bản mới thay bản trước (sổ chỉ ghi thêm, `supersedes_id`).
-        MKG kéo phản hồi về qua `GET /v1/partner/htx-collection/responses` (ADR-0020).
+        Van `collection_*` thôi nhận ghi (báo cáo #324 D-21, D-30): quản lý HTX xác nhận / phản đối số cuộn qua sổ song phương
+        ở lõi `POST /v1/bilateral/confirmations` (bản ghi `htx_roll_confirmation`). Route giữ để bên gọi cũ nhận lỗi rõ ràng.
       operationId: respondHtxCollectionStatement
       tags: [cropcycle]
       parameters:
         - $ref: "#/components/parameters/IdempotencyKey"
         - {name: ref, in: path, required: true, schema: {type: string, format: uuid}}
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              required: [revision, outcome]
-              properties:
-                revision: {type: integer, minimum: 1}
-                outcome: {type: string, enum: [confirmed, disputed]}
-                htx_rolls: {type: [integer, "null"], minimum: 0}
-                reason: {type: string, maxLength: 500}
       responses:
-        "201":
-          description: Đã ghi phản hồi (gọi lặp cùng Idempotency-Key → phản hồi như lần đầu)
-          content:
-            application/json:
-              schema:
-                type: object
-                required: [response, statement]
-                properties:
-                  response: {$ref: "#/components/schemas/HtxCollectionResponse"}
-                  statement: {$ref: "#/components/schemas/HtxCollectionStatement"}
-        "403": {$ref: "#/components/responses/Problem"}
-        "404": {$ref: "#/components/responses/Problem"}
-        "409": {$ref: "#/components/responses/Problem"}
-        "422": {$ref: "#/components/responses/Problem"}
+        "410": {$ref: "#/components/responses/Problem"}
   /v1/cropcycle/htx-collection/responses:
     get:
-      summary: Bí danh của GET /v1/partner/htx-collection/responses (ADR-0020)
+      summary: Ngừng — bí danh của GET /v1/partner/htx-collection/responses, luôn 410 cropcycle.valve_closed (#330)
+      deprecated: true
       description: |
-        Giữ để tương thích G3-2. Cùng kiểm cấp quyền chia sẻ `htx_collection_responses`, cùng sổ đọc, cùng dữ liệu với
-        `GET /v1/partner/htx-collection/responses`. MKG dùng đường của bề mặt đối tác.
+        Van thu gom đã đóng (NDC-MKG-VALVE-BILATERAL #330): MKG đọc phản hồi của HTX qua feed của cặp
+        `GET /v1/feeds/bilateral?pair=…` trên cổng tích hợp.
       operationId: listHtxCollectionResponseFeed
       tags: [cropcycle]
-      parameters:
-        - $ref: "#/components/parameters/PartnerGrantor"
-        - {name: after, in: query, schema: {type: integer, minimum: 0, default: 0}}
-        - {name: limit, in: query, schema: {type: integer, minimum: 1, maximum: 500, default: 200}}
       responses:
-        "200":
-          description: Một trang luồng
-          content:
-            application/json:
-              schema: {$ref: "#/components/schemas/HtxCollectionResponseFeedPage"}
-        "403": {$ref: "#/components/responses/Problem"}
-        "422": {$ref: "#/components/responses/Problem"}
-        "503": {$ref: "#/components/responses/Problem"}
+        "410": {$ref: "#/components/responses/Problem"}
   # --- Bề mặt đối tác (ADR-0020, RB-2 / Q-MKG-12): tài khoản dịch vụ tenant BÊN NHẬN (MKG, vai mkg_sync) đọc dữ liệu
   # tối thiểu của tenant BÊN CẤP (tenant chương trình) sau khi kiểm cấp quyền chia sẻ đang hiệu lực; mọi lời gọi ghi sổ
   # pf_party.partner_read_log. Không có cấp quyền / đã thu hồi / hết hạn / loại không được cấp → 403 party.share_grant_missing.
@@ -6776,26 +6740,16 @@ paths:
         "503": {$ref: "#/components/responses/Problem"}
   /v1/partner/htx-collection/responses:
     get:
-      summary: Luồng phản hồi của HTX cho MKG kéo về (loại htx_collection_responses, RB-6 chiều mua, ADR-0020)
+      summary: Ngừng — luồng phản hồi của HTX qua van đã đóng, luôn 410 cropcycle.valve_closed (NDC-MKG-VALVE-BILATERAL #330)
+      deprecated: true
       description: |
-        Đọc ở tenant bên cấp; chỉ phản hồi thuộc bảng kê do chính tenant người gọi gửi qua van (`source_tenant_id`); không có
-        người phản hồi. Con trỏ `after` = `cursor` cuối (tăng dần, không bỏ sót dòng commit muộn). MKG ghi mỗi dòng thành
-        `mkg_fieldops.htx_confirmation` kênh `platform` (idempotent).
+        Van thu gom `collection_*` thôi nhận ghi (báo cáo #324 D-30): MKG đọc phản hồi của HTX qua feed của cặp
+        `GET /v1/feeds/bilateral?pair=…` trên cổng tích hợp (khóa API). Route giữ để middleware ngừng dùng gắn `Deprecation`
+        và `Link: </v1/feeds/bilateral>; rel="successor-version"` (ADR-0033 §7.2).
       operationId: listPartnerHtxCollectionResponses
       tags: [partner]
-      parameters:
-        - $ref: "#/components/parameters/PartnerGrantor"
-        - {name: after, in: query, schema: {type: integer, minimum: 0, default: 0}}
-        - {name: limit, in: query, schema: {type: integer, minimum: 1, maximum: 500, default: 200}}
       responses:
-        "200":
-          description: Một trang luồng
-          content:
-            application/json:
-              schema: {$ref: "#/components/schemas/HtxCollectionResponseFeedPage"}
-        "403": {$ref: "#/components/responses/Problem"}
-        "422": {$ref: "#/components/responses/Problem"}
-        "503": {$ref: "#/components/responses/Problem"}
+        "410": {$ref: "#/components/responses/Problem"}
   /v1/connector/geo/plot-imports:
     post:
       summary: "Tài khoản dịch vụ App KN hoặc App HTX (kn_plot_import | htx_plot_import, #319): nhập thửa vào lớp hình học dùng chung"

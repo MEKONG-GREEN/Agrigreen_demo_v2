@@ -427,6 +427,7 @@ Cổng `geo.GpsLog.RecordFix` (module khác gọi, không qua HTTP) trả lỗi 
 | 404 | `cropcycle.collection_statement_not_found` | pf/cropcycle (G3-2): không có bảng kê thu gom MKG trong phạm vi (quản lý HTX chỉ thấy bảng kê của HTX mình) |
 | 409 | `cropcycle.collection_statement_stale` | pf/cropcycle (G3-2): phản hồi theo `revision` cũ — MKG đã gửi bản sửa; `current_revision` là bản hiện hành |
 | 403 | `cropcycle.collection_manager_only` | pf/cropcycle (G3-2): chỉ `coop_manager` của đúng HTX (`org_ref`) được xác nhận/tranh chấp bảng kê |
+| 410 | `cropcycle.valve_closed` | pf/cropcycle (NDC-MKG-VALVE-BILATERAL #330): van thu gom đã đóng — `POST /v1/cropcycle/htx-collection/statements/{ref}/responses`, `GET /v1/partner/htx-collection/responses` (và bí danh `/v1/cropcycle/htx-collection/responses`), chiều lên đồng bộ `htx_collection_response`. HTX phản hồi qua `POST /v1/bilateral/confirmations`; MKG đọc qua `GET /v1/feeds/bilateral` |
 | 503 | `cropcycle.dependency_unavailable` | pf/cropcycle: chưa nối hoặc không gọi được pf/geo, pf/party, pf/masterdata, liên kết tài khoản ↔ nông hộ (vai `farmer`); consumer `pf.cropcycle.gps_log` chưa nối log GPS pf/geo (sự kiện được giao lại). G5: nguồn sản phẩm `collection_volume` chưa nối `geoport.PlotFacts` / `AdminUnits` hoặc không đọc được |
 | 403 | `cropcycle.farmer_household_required` | pf/cooperative (#313, thay `extension.farmer_household_required`): tài khoản nông dân chưa liên kết nông hộ nào — gửi/xem yêu cầu hỗ trợ (HTX US-SUPPORT-01) |
 | 422 | `cropcycle.household_invalid` | pf/cooperative (#313, thay `extension.household_invalid`): `household_ref` của yêu cầu hỗ trợ không thuộc tài khoản, hoặc tài khoản có nhiều nông hộ mà không chọn |
@@ -966,6 +967,7 @@ Sổ song phương `pf_coop.bilateral_record` / `bilateral_pair_event` (`pf/coop
 | 409 | `cooperative.bilateral_pair_state` | Lập cặp đang hiệu lực, hoặc hai thao tác cặp đồng thời |
 | 422 | `cooperative.bilateral_statement_unknown` | Xác nhận trỏ bảng kê (`statement_ref`, `statement_revision`) không có trong cặp của HTX |
 | 422 | `cooperative.bilateral_rolls_mismatch` | `mkg_rolls` khác số cuộn của revision bảng kê được phản hồi |
+| 503 | `apiclient.collection_source_unavailable` | pf/apiclient (#330): nguồn `collection_volume` / ô thô `harvest_progress_by_commune`, `collection_volume_by_commune` (tính ở lõi từ sổ song phương) chưa nối dữ kiện thửa/vụ của hệ HTX (`CollectionFacts`) hoặc `AdminUnits`, hoặc không đọc được |
 | 422 | `validation_failed` | `pair` thiếu/không phải UUID; lý do chấm dứt ngoài 10–500 ký tự; phản đối thiếu `htx_rolls`/`reason`; `counterparty_tenant_id` trùng tenant HTX |
 
 Phía MKG (`mkg/fieldops`, job `fieldops_bilateral`, cột `mkg_fieldops.bilateral_send.problem_code` — không phải phản hồi HTTP): mã của cổng ở trên, cộng `fieldops.bilateral_unmappable` (bản ghi van không chiếu được sang hợp đồng song phương — bỏ qua), `fieldops.bilateral_duplicate` (khóa nghiệp vụ đã có trong hàng gửi), `fieldops.bilateral_batch_refused` (cổng từ chối cả lô 4xx — đưa về pending), `integration.dead_lettered` (lô vào DLQ — gửi lại lô mới). Log `fieldops.bilateral_checksum_mismatch` khi tổng kiểm ngày lệch.

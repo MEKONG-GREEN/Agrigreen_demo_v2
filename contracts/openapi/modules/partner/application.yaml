@@ -134,26 +134,16 @@ paths:
 # @ag-order: 257
   /v1/partner/htx-collection/responses:
     get:
-      summary: Luồng phản hồi của HTX cho MKG kéo về (loại htx_collection_responses, RB-6 chiều mua, ADR-0020)
+      summary: Ngừng — luồng phản hồi của HTX qua van đã đóng, luôn 410 cropcycle.valve_closed (NDC-MKG-VALVE-BILATERAL #330)
+      deprecated: true
       description: |
-        Đọc ở tenant bên cấp; chỉ phản hồi thuộc bảng kê do chính tenant người gọi gửi qua van (`source_tenant_id`); không có
-        người phản hồi. Con trỏ `after` = `cursor` cuối (tăng dần, không bỏ sót dòng commit muộn). MKG ghi mỗi dòng thành
-        `mkg_fieldops.htx_confirmation` kênh `platform` (idempotent).
+        Van thu gom `collection_*` thôi nhận ghi (báo cáo #324 D-30): MKG đọc phản hồi của HTX qua feed của cặp
+        `GET /v1/feeds/bilateral?pair=…` trên cổng tích hợp (khóa API). Route giữ để middleware ngừng dùng gắn `Deprecation`
+        và `Link: </v1/feeds/bilateral>; rel="successor-version"` (ADR-0033 §7.2).
       operationId: listPartnerHtxCollectionResponses
       tags: [partner]
-      parameters:
-        - $ref: "#/components/parameters/PartnerGrantor"
-        - {name: after, in: query, schema: {type: integer, minimum: 0, default: 0}}
-        - {name: limit, in: query, schema: {type: integer, minimum: 1, maximum: 500, default: 200}}
       responses:
-        "200":
-          description: Một trang luồng
-          content:
-            application/json:
-              schema: {$ref: "#/components/schemas/HtxCollectionResponseFeedPage"}
-        "403": {$ref: "#/components/responses/Problem"}
-        "422": {$ref: "#/components/responses/Problem"}
-        "503": {$ref: "#/components/responses/Problem"}
+        "410": {$ref: "#/components/responses/Problem"}
 # @ag-order: 258
   /v1/partner/waterway/route:
     get:

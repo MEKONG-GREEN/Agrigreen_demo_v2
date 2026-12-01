@@ -85,7 +85,7 @@ type Service struct {
 	// nil = chưa cấu hình (không job fieldops_bilateral).
 	Bilateral port.BilateralGateway
 
-	feeds   feedRepo // nil = bảng feed của cụm mkg (kiểm thử đơn vị thay bản giả)
+	feeds   feedRepo         // nil = bảng feed của cụm mkg (kiểm thử đơn vị thay bản giả)
 	replica directoryReplica // nil = bảng bản sao của cụm mkg (kiểm thử đơn vị thay bản giả)
 }
 

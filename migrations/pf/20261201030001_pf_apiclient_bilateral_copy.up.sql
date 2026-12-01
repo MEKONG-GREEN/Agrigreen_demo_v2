@@ -35,7 +35,7 @@ BEGIN
   FOREACH t IN ARRAY tenants LOOP
     PERFORM set_config('app.tenant_id', t::text, true);
     PERFORM set_config('app.node_id', '', true);
-    nodes := ARRAY(SELECT o.org_ref FROM pf_party.org o WHERE o.tenant_id = t
+    nodes := ARRAY(SELECT o.ref FROM pf_party.org o WHERE o.tenant_id = t
                    UNION SELECT c.org_ref FROM pf_coop.cooperative c WHERE c.tenant_id = t
                    ORDER BY 1);
     FOREACH n IN ARRAY nodes LOOP
