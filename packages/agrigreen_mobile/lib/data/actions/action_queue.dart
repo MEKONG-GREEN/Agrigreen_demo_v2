@@ -47,6 +47,12 @@ enum ApiActionKind implements ActionKind {
   /// — quản lý HTX duyệt / yêu cầu bổ sung nhật ký (HTX US-LOG-05).
   farmLogReview('farm_log_review'),
 
+  /// NDC-MKG-VALVE-BILATERAL-HTXAPP (#337, App HTX): `POST
+  /// /v1/bilateral/confirmations` — quản lý HTX xác nhận / phản đối số cuộn
+  /// MKG ghi (bản ghi `htx_roll_confirmation` v1 vào sổ song phương ở lõi).
+  /// Thân mang `confirmation_ref` sinh trên máy nên phát lại không ghi trùng.
+  bilateralConfirmation('bilateral_confirmation'),
+
   // G3/G4 (mở/đóng ca tổ gom, mốc chuyến — api-internal vùng mkg) KHÔNG ở
   // đây: App hiện trường MKG tự khai báo (MkgActionKind) và đăng ký.
 
@@ -103,6 +109,7 @@ enum ApiActionKind implements ActionKind {
     ApiActionKind.librarySave => '/v1/documents/$target/save',
     ApiActionKind.libraryUnsave => '/v1/documents/$target/unsave',
     ApiActionKind.farmLogReview => '/v1/cropcycle/farm-logs/$target/reviews',
+    ApiActionKind.bilateralConfirmation => '/v1/bilateral/confirmations',
     ApiActionKind.workScheduleSave => '/v1/extension/work-schedules',
     ApiActionKind.knRecordCreate => '/v1/kn/producer-records',
     ApiActionKind.knRecordUpdate => '/v1/kn/producer-records/$target',

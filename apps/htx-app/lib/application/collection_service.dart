@@ -1,6 +1,11 @@
-import 'package:agrigreen_mobile/data/outbox/outbox_repository.dart';
+import 'dart:convert';
+
+import 'package:agrigreen_mobile/core/clock.dart';
+import 'package:agrigreen_mobile/core/ids.dart';
+import 'package:agrigreen_mobile/data/actions/action_queue.dart';
+import 'package:agrigreen_mobile/data/db/local_db.dart';
 import 'package:agrigreen_mobile/data/reference/reference_repository.dart';
-import 'package:agrigreen_mobile/domain/outbox_record.dart';
+import 'package:agrigreen_mobile/data/sync/sync_api.dart';
 
 import '../domain/collection.dart';
 
@@ -11,143 +16,226 @@ class CollectionError implements Exception {
   String toString() => message;
 }
 
-/// Lịch gom MKG (entity `htx_collection_schedule`).
-class CollectionSchedule {
-  const CollectionSchedule({
-    required this.ref,
-    required this.communeCode,
-    required this.windowFrom,
-    required this.windowTo,
-    required this.status,
-    required this.revision,
-  });
-  final String ref;
-  final String communeCode;
-  final String windowFrom;
-  final String windowTo;
-  final String status;
-  final int revision;
-  String get statusLabel => scheduleStatusLabels[status] ?? status;
-}
-
-/// Bảng kê số cuộn một lô (entity `htx_collection_statement`) + phản hồi
-/// hiện hành từ máy chủ và phản hồi đang chờ gửi trên máy (nếu có).
+/// Bảng kê số cuộn hiện hành trên sổ song phương + lệnh phản hồi đang chờ gửi
+/// / bị từ chối trên máy (nếu có).
 class CollectionStatement {
   const CollectionStatement({
-    required this.ref,
-    required this.plotRef,
+    required this.statement,
     required this.plotCode,
-    required this.collectedOn,
-    required this.rolls,
-    required this.revision,
-    this.responseOutcome,
-    this.responseRevision,
-    this.responseHtxRolls,
     this.pendingOutcome,
+    this.localConfirmationRef,
     this.rejected,
   });
-  final String ref;
-  final String plotRef;
+  final BilateralStatement statement;
   final String plotCode;
-  final String collectedOn;
-  final int rolls;
-  final int revision;
-  final String? responseOutcome;
-  final int? responseRevision;
-  final int? responseHtxRolls;
 
   /// Phản hồi đang chờ gửi (ngoại tuyến) cho revision này.
   final String? pendingOutcome;
 
+  /// `confirmation_ref` của phản hồi trên máy chưa thấy trên sổ — phản hồi
+  /// tiếp theo thay phản hồi này.
+  final String? localConfirmationRef;
+
   /// Mã lỗi khi máy chủ từ chối phản hồi gần nhất (vd bảng kê đã có bản sửa).
   final String? rejected;
 
-  bool get answeredCurrent => responseRevision == revision;
+  String get ref => statement.ref;
+  int get rolls => statement.rolls;
+  int get revision => statement.revision;
+  String get collectedOn => statement.collectedOn;
+  BilateralResponse? get response => statement.response;
+
+  /// Đã có phản hồi (trên sổ hoặc đang chờ gửi) cho đúng revision đang xem.
+  bool get answeredCurrent =>
+      pendingOutcome != null || response?.revision == revision;
 
   String get stateLabel {
     if (pendingOutcome != null) return 'Đang chờ gửi';
-    if (responseOutcome == null) return 'Chờ HTX xác nhận';
-    if (!answeredCurrent) return 'MKG đã sửa — cần xác nhận lại';
-    return responseOutcome == 'confirmed'
+    final r = response;
+    if (r == null) return 'Chờ HTX xác nhận';
+    if (r.revision != revision) return 'MKG đã sửa — cần xác nhận lại';
+    return r.outcome == 'confirmed'
         ? 'Đã xác nhận'
-        : 'Đang tranh chấp (HTX đếm ${responseHtxRolls ?? '?'} cuộn)';
+        : 'Đang tranh chấp (HTX đếm ${r.htxRolls ?? '?'} cuộn)';
   }
 }
 
-/// Thu gom rơm MKG cho quản lý HTX (G3-2): đọc lịch gom và bảng kê đã đồng
-/// bộ về máy; phản hồi luôn qua hàng đợi đồng bộ (entity
-/// `htx_collection_response`) nên gửi được khi mất mạng. Máy chủ từ chối
-/// nếu MKG đã gửi bản sửa (`cropcycle.collection_statement_stale`).
+/// Dữ liệu màn thu gom: lịch gom, bảng kê của mọi cặp song phương của HTX.
+class CollectionData {
+  const CollectionData({
+    required this.pairs,
+    required this.schedules,
+    required this.statements,
+    required this.fetchedAt,
+    this.stale = false,
+  });
+
+  /// Số cặp song phương đang hiệu lực.
+  final int pairs;
+  final List<BilateralSchedule> schedules;
+  final List<CollectionStatement> statements;
+  final DateTime fetchedAt;
+
+  /// Bản đệm (mất mạng).
+  final bool stale;
+}
+
+/// Thu gom rơm MKG cho quản lý HTX (G3-2) trên sổ song phương ở lõi (#337):
+/// đọc `GET /v1/bilateral/pairs` và `GET /v1/bilateral/pairs/{id}/records`
+/// khi có mạng (đệm bản gần nhất, mất mạng dùng bản đệm); phản hồi là lệnh
+/// `POST /v1/bilateral/confirmations` xếp hàng
+/// ([ApiActionKind.bilateralConfirmation]) nên gửi được khi mất mạng. Máy chủ
+/// từ chối nếu revision / số cuộn không khớp sổ (`cooperative.bilateral_*`).
 class CollectionService {
   CollectionService({
-    required OutboxRepository outbox,
+    required SyncApi api,
+    required LocalDb db,
+    required ActionQueue actions,
     required ReferenceRepository refs,
-  }) : _outbox = outbox,
-       _refs = refs;
+    required Clock clock,
+    required IdGenerator ids,
+  }) : _api = api,
+       _db = db,
+       _actions = actions,
+       _refs = refs,
+       _clock = clock,
+       _ids = ids;
 
-  final OutboxRepository _outbox;
+  final SyncApi _api;
+  final LocalDb _db;
+  final ActionQueue _actions;
   final ReferenceRepository _refs;
+  final Clock _clock;
+  final IdGenerator _ids;
 
-  Future<List<CollectionSchedule>> schedules() async {
-    final out = [
-      for (final r in await _refs.list(RefEntity.htxCollectionSchedule))
-        CollectionSchedule(
-          ref: r.id,
-          communeCode: '${r.data['commune_code'] ?? ''}',
-          windowFrom: '${r.data['window_from'] ?? ''}',
-          windowTo: '${r.data['window_to'] ?? ''}',
-          status: '${r.data['status'] ?? ''}',
-          revision: (r.data['revision'] as num?)?.toInt() ?? 0,
-        ),
+  static const _cacheKey = 'htx.bilateral_collection';
+  static const _pageLimit = 1000;
+
+  Future<CollectionData> load() async {
+    Map<String, Object?>? fresh;
+    try {
+      fresh = await _fetch();
+      await _db.setMeta(_cacheKey, jsonEncode(fresh));
+    } on NetworkException {
+      // dùng bản đệm
+    } on ApiException catch (e) {
+      if (e is DeviceRevokedException || e is UnauthenticatedException) {
+        rethrow;
+      }
+      if (!e.retriable) {
+        throw CollectionError(switch (e.code) {
+          'cooperative.bilateral_not_htx' => 'Chỉ quản lý HTX (đơn vị công tác là HTX có hồ sơ) xem được thu gom.',
+          _ => 'Không tải được lịch gom và bảng kê (${e.code}).',
+        });
+      }
+    }
+    final Map<String, Object?> m;
+    if (fresh != null) {
+      m = fresh;
+    } else {
+      final c = await _db.getMeta(_cacheKey);
+      if (c == null) {
+        throw CollectionError(
+          'Cần có mạng để tải lịch gom và bảng kê lần đầu.',
+        );
+      }
+      m = (jsonDecode(c) as Map).cast<String, Object?>();
+    }
+    final records = [
+      for (final r in (m['records'] as List?) ?? const [])
+        if (r is Map) r.cast<String, Object?>(),
     ];
-    out.sort((a, b) => b.windowFrom.compareTo(a.windowFrom));
-    return out;
+    final d = deriveCollection(records);
+    return CollectionData(
+      pairs: (m['pairs'] as num?)?.toInt() ?? 0,
+      schedules: d.schedules,
+      statements: await _overlay(d.statements, records),
+      fetchedAt: DateTime.fromMillisecondsSinceEpoch(m['at']! as int),
+      stale: fresh == null,
+    );
   }
 
-  Future<List<CollectionStatement>> statements() async {
+  Future<Map<String, Object?>> _fetch() async {
+    final pairs = await _api.getJson('/v1/bilateral/pairs');
+    var active = 0;
+    final records = <Object?>[];
+    for (final p in (pairs['items'] as List?) ?? const []) {
+      if (p is! Map) continue;
+      if (p['active'] == true) active++;
+      var after = 0;
+      for (var page = 0; page < 100; page++) {
+        final j = await _api.getJson(
+          '/v1/bilateral/pairs/${p['pair_id']}/records',
+          query: {'after': '$after', 'limit': '$_pageLimit'},
+        );
+        final items = (j['items'] as List?) ?? const [];
+        records.addAll(items);
+        after = (j['next_after'] as num?)?.toInt() ?? after;
+        if (items.length < _pageLimit) break;
+      }
+    }
+    return {
+      'at': _clock.now().millisecondsSinceEpoch,
+      'pairs': active,
+      'records': records,
+    };
+  }
+
+  /// Gắn mã lô (thửa đã đồng bộ) và lệnh phản hồi trên máy vào bảng kê.
+  Future<List<CollectionStatement>> _overlay(
+    List<BilateralStatement> statements,
+    List<Map<String, Object?>> records,
+  ) async {
     final plots = {
       for (final p in await _refs.list(RefEntity.plot))
         p.id: '${p.data['code'] ?? ''}',
     };
-    final queued = await _outbox.list(entity: PushEntity.htxCollectionResponse);
-    final out = <CollectionStatement>[];
-    for (final r in await _refs.list(RefEntity.htxCollectionStatement)) {
-      final d = r.data;
-      final rev = (d['revision'] as num?)?.toInt() ?? 0;
-      final resp = d['response'] as Map<String, Object?>?;
-      String? pending;
-      String? rejected;
-      for (final q in queued) {
-        if (q.payload['statement_ref'] != r.id) continue;
-        if (q.status == OutboxStatus.pending &&
-            (q.payload['revision'] as num?)?.toInt() == rev) {
-          pending = '${q.payload['outcome']}';
-        }
-        if (q.status == OutboxStatus.rejected) rejected = q.errorCode;
-      }
-      final plotRef = '${d['plot_ref'] ?? ''}';
-      out.add(
-        CollectionStatement(
-          ref: r.id,
-          plotRef: plotRef,
-          plotCode: plots[plotRef] ?? (d['plot_code'] as String? ?? ''),
-          collectedOn: '${d['collected_on'] ?? ''}',
-          rolls: (d['rolls'] as num?)?.toInt() ?? 0,
-          revision: rev,
-          responseOutcome: resp?['outcome'] as String?,
-          responseRevision: (resp?['revision'] as num?)?.toInt(),
-          responseHtxRolls: (resp?['htx_rolls'] as num?)?.toInt(),
-          pendingOutcome: pending,
-          rejected: rejected,
-        ),
-      );
+    final onLedger = {
+      for (final r in records)
+        if (r['record'] case final Map<Object?, Object?> x)
+          x['confirmation_ref'],
+    };
+    final local = <String, ApiAction>{};
+    for (final a in await _actions.ofKind(
+      ApiActionKind.bilateralConfirmation,
+    )) {
+      // Theo seq: lệnh sau thay lệnh trước.
+      if (a.body?['statement_ref'] case final String ref) local[ref] = a;
     }
-    out.sort((a, b) => b.collectedOn.compareTo(a.collectedOn));
-    return out;
+    return [
+      for (final s in statements)
+        _withLocal(s, plots[s.plotRef] ?? '', local[s.ref], onLedger),
+    ];
   }
 
-  /// Xếp phản hồi vào hàng đợi (gửi ngay nếu có mạng, tự gửi khi có mạng lại).
-  Future<OutboxRecord> respond(
+  static CollectionStatement _withLocal(
+    BilateralStatement s,
+    String plotCode,
+    ApiAction? a,
+    Set<Object?> onLedger,
+  ) {
+    if (a == null) return CollectionStatement(statement: s, plotCode: plotCode);
+    final b = a.body ?? const {};
+    final sameRev = (b['statement_revision'] as num?)?.toInt() == s.revision;
+    final failed = a.status == ApiActionStatus.failed;
+    return CollectionStatement(
+      statement: s,
+      plotCode: plotCode,
+      pendingOutcome: a.status == ApiActionStatus.pending && sameRev
+          ? '${b['outcome']}'
+          : null,
+      localConfirmationRef: !failed && !onLedger.contains(b['confirmation_ref'])
+          ? b['confirmation_ref'] as String?
+          : null,
+      rejected: failed && a.lastError != ActionQueue.supersededCode
+          ? a.lastError
+          : null,
+    );
+  }
+
+  /// Xếp phản hồi vào hàng đợi (gửi ngay nếu có mạng, tự gửi khi có mạng lại):
+  /// một bản ghi `htx_roll_confirmation` v1 cho revision đang xem.
+  Future<ApiAction> respond(
     CollectionStatement s, {
     required String outcome,
     int? htxRolls,
@@ -162,14 +250,21 @@ class CollectionService {
     );
     if (err != null) throw CollectionError(err);
     final r = reason.trim();
-    return _outbox.enqueue(
-      entity: PushEntity.htxCollectionResponse,
-      payload: {
+    return _actions.enqueue(
+      ApiActionKind.bilateralConfirmation,
+      body: {
+        'confirmation_ref': _ids.newId(),
         'statement_ref': s.ref,
-        'revision': s.revision,
+        'statement_revision': s.revision,
+        'htx_ref': s.statement.htxRef,
+        'plot_ref': s.statement.plotRef,
+        'mkg_rolls': s.rolls,
         'outcome': outcome,
-        if (outcome == 'disputed') 'htx_rolls': htxRolls,
-        if (r.isNotEmpty) 'reason': r,
+        'htx_rolls': outcome == 'disputed' ? htxRolls : null,
+        'reason': r.isEmpty ? null : r,
+        'responded_at': _clock.now().toUtc().toIso8601String(),
+        'supersedes_confirmation_ref':
+            s.localConfirmationRef ?? s.response?.confirmationRef,
       },
     );
   }

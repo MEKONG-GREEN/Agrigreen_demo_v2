@@ -5,25 +5,20 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../application/collection_service.dart';
 import '../providers.dart';
 
-class _CollectionData {
-  const _CollectionData(this.schedules, this.statements);
-  final List<CollectionSchedule> schedules;
-  final List<CollectionStatement> statements;
+final _collectionProvider = FutureProvider.autoDispose<CollectionData>(
+  (ref) => servicesOf(ref).collection.load(),
+);
+
+String _hhmm(DateTime t) {
+  String two(int n) => n.toString().padLeft(2, '0');
+  final l = t.toLocal();
+  return '${two(l.hour)}:${two(l.minute)} ${two(l.day)}/${two(l.month)}';
 }
 
-final _collectionProvider = FutureProvider.autoDispose<_CollectionData>((
-  ref,
-) async {
-  final s = servicesOf(ref);
-  return _CollectionData(
-    await s.collection.schedules(),
-    await s.collection.statements(),
-  );
-});
-
-/// Thu gom rơm MKG (G3-2, RB-6 chiều mua): lịch gom và bảng kê số cuộn MKG
-/// đã gom trên từng lô; quản lý HTX xác nhận hoặc tranh chấp (số cuộn + lý
-/// do). Mất mạng → phản hồi "Đang chờ gửi", tự gửi khi có mạng.
+/// Thu gom rơm MKG (G3-2, RB-6 chiều mua) trên sổ song phương (#337): lịch
+/// gom và bảng kê số cuộn MKG ghi vào cặp song phương của HTX; quản lý HTX
+/// xác nhận hoặc tranh chấp (số cuộn + lý do). Mất mạng → xem bản đệm, phản
+/// hồi "Đang chờ gửi", tự gửi khi có mạng.
 class CollectionScreen extends ConsumerWidget {
   const CollectionScreen({super.key});
 
@@ -38,6 +33,21 @@ class CollectionScreen extends ConsumerWidget {
         data: (d) => ListView(
           padding: const EdgeInsets.all(16),
           children: [
+            if (d.stale)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 8),
+                child: Text(
+                  'Ngoại tuyến — dữ liệu lúc ${_hhmm(d.fetchedAt)}.',
+                  style: TextStyle(color: Theme.of(context).colorScheme.error),
+                ),
+              ),
+            if (d.pairs == 0)
+              const Padding(
+                padding: EdgeInsets.only(bottom: 8),
+                child: Text(
+                  'HTX chưa có cặp song phương đang hiệu lực với Mekong Green.',
+                ),
+              ),
             Text('Lịch gom', style: Theme.of(context).textTheme.titleLarge),
             if (d.schedules.isEmpty)
               const Padding(
@@ -80,7 +90,10 @@ class CollectionScreen extends ConsumerWidget {
                         builder: (_) => CollectionRespondScreen(statement: st),
                       ),
                     );
-                    if (done == true) ref.invalidate(_collectionProvider);
+                    if (done != true) return;
+                    ref.invalidate(_collectionProvider);
+                    await ref.services.sync.syncOnce(force: true);
+                    ref.invalidate(_collectionProvider);
                   },
                 ),
               ),
