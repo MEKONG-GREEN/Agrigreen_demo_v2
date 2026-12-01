@@ -23,7 +23,9 @@ const (
 	EventAccountsUserDormantWarning                   = "pf.accounts.user.dormant_warning"
 	EventAccountsUserLocked                           = "pf.accounts.user.locked"
 	EventAccountsUserUnlocked                         = "pf.accounts.user.unlocked"
+	EventApiclientCollectionScheduleReceived          = "pf.apiclient.collection_schedule.received"
 	EventApiclientExportRequested                     = "pf.apiclient.export.requested"
+	EventApiclientRollCountStatementReceived          = "pf.apiclient.roll_count_statement.received"
 	EventContentAlertPublished                        = "pf.content.alert.published"
 	EventContentDocumentPublished                     = "pf.content.document.published"
 	EventCooperativeSupportRequestSubmitted           = "pf.cooperative.support_request.submitted"
@@ -291,6 +293,21 @@ type AccountsUserUnlockedV1 struct {
 	Seq       int       `json:"seq"`
 }
 
+// ApiclientCollectionScheduleReceivedV1 là payload của pf.apiclient.collection_schedule.received v1 (contracts/events/pf.apiclient.collection_schedule.received.v1.json).
+//
+//ag:event pf.apiclient.collection_schedule.received v1
+type ApiclientCollectionScheduleReceivedV1 struct {
+	RecordID    uuid.UUID `json:"record_id"`
+	PairID      uuid.UUID `json:"pair_id"`
+	HTXRef      uuid.UUID `json:"htx_ref"`
+	ScheduleRef uuid.UUID `json:"schedule_ref"`
+	CommuneCode string    `json:"commune_code"`
+	WindowFrom  string    `json:"window_from"`
+	WindowTo    string    `json:"window_to"`
+	Status      string    `json:"status"`
+	Revision    int       `json:"revision"`
+}
+
 // ApiclientExportRequestedV1 là payload của pf.apiclient.export.requested v1 (contracts/events/pf.apiclient.export.requested.v1.json).
 //
 //ag:event pf.apiclient.export.requested v1
@@ -301,6 +318,19 @@ type ApiclientExportRequestedV1 struct {
 	ContractVersion int       `json:"contract_version"`
 	DataTenantID    uuid.UUID `json:"data_tenant_id"`
 	RequestedAt     string    `json:"requested_at"`
+}
+
+// ApiclientRollCountStatementReceivedV1 là payload của pf.apiclient.roll_count_statement.received v1 (contracts/events/pf.apiclient.roll_count_statement.received.v1.json).
+//
+//ag:event pf.apiclient.roll_count_statement.received v1
+type ApiclientRollCountStatementReceivedV1 struct {
+	RecordID     uuid.UUID `json:"record_id"`
+	PairID       uuid.UUID `json:"pair_id"`
+	HTXRef       uuid.UUID `json:"htx_ref"`
+	StatementRef uuid.UUID `json:"statement_ref"`
+	CollectedOn  string    `json:"collected_on"`
+	Rolls        int       `json:"rolls"`
+	Revision     int       `json:"revision"`
 }
 
 // ContentAlertPublishedV1 là payload của pf.content.alert.published v1 (contracts/events/pf.content.alert.published.v1.json).

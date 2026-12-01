@@ -46,8 +46,8 @@
       "pf.cropcycle.farm_log.recorded",
       "pf.cropcycle.farm_log.reviewed",
       "pf.cropcycle.season.opened",
-      "pf.cropcycle.collection_schedule.received",
-      "pf.cropcycle.collection_statement.received"
+      "pf.apiclient.collection_schedule.received",
+      "pf.apiclient.roll_count_statement.received"
     ]
   },
   {

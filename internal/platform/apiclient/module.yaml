@@ -24,7 +24,10 @@ provides:
     - Plans
     - PublishedSource
     - TokenAuthenticator
-  events: [pf.apiclient.export.requested/v1]
+  events:
+    - pf.apiclient.collection_schedule.received/v1
+    - pf.apiclient.export.requested/v1
+    - pf.apiclient.roll_count_statement.received/v1
   internal_events: []
   publications: []
   data_products: [collection_volume, hub_capacity, mrv_package_status]

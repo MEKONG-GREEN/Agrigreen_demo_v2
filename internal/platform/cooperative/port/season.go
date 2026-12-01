@@ -63,6 +63,12 @@ const (
 	KindFarmLogReviewed = "farm_log_reviewed"
 	// KindSeasonOpened: nông dân tự mở vụ → quản lý HTX (HTX US-SEASON-01).
 	KindSeasonOpened = "season_opened"
+	// KindCollectionSchedule: MKG ghi / đổi lịch gom rơm của HTX vào sổ song phương → quản lý HTX (G3-2; #338 chuyển từ
+	// pf/cropcycle khi van đóng).
+	KindCollectionSchedule = "collection_schedule"
+	// KindCollectionStatement: MKG ghi bảng kê số cuộn (hoặc bản sửa) vào sổ song phương → quản lý HTX xác nhận / tranh
+	// chấp (G3-2; #338).
+	KindCollectionStatement = "collection_statement"
 )
 
 // SeasonKey là mã vụ / năm của một vụ (Seasons.Codes — van thu gom pf/cropcycle gắn vụ cho bảng kê).

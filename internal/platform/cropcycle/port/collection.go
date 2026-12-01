@@ -5,8 +5,8 @@ import "github.com/google/uuid"
 // ---------------------------------------------------------------------------
 // G3-2: phía HTX của thu gom rơm MKG (g3-conventions §4, §5) — van collection_* ĐÃ ĐÓNG từ NDC-MKG-VALVE-BILATERAL
 // (#330, báo cáo #324 D-21, D-30): lịch gom, bảng kê, phản hồi đi qua sổ song phương ở lõi (pf/apiclient). Còn lại
-// entity đồng bộ của lịch sử van, loại thông báo và payload sự kiện received (danh mục hàng đợi pf.notify.cropcycle giữ
-// nguyên, không còn bên phát).
+// entity đồng bộ của lịch sử van và payload sự kiện received (hợp đồng lịch sử, không còn bên phát). Loại thông báo
+// collection_schedule / collection_statement chuyển sang hệ HTX (pf/cooperative) từ #338.
 // ---------------------------------------------------------------------------
 
 // Entity đồng bộ ngoại tuyến của App HTX (quản lý HTX).
@@ -26,15 +26,6 @@ const (
 const (
 	EventCollectionScheduleReceived  = "pf.cropcycle.collection_schedule.received"
 	EventCollectionStatementReceived = "pf.cropcycle.collection_statement.received"
-)
-
-// Loại thông báo thu gom (cột kind của pf_notify.notification, migration 000041). Hệ MKG đăng ký qua pf/notify
-// (NDC-MKG-NOTIFY-REG).
-const (
-	// KindCollectionSchedule: MKG công bố / đổi lịch gom rơm của HTX → quản lý HTX (G3-2).
-	KindCollectionSchedule = "collection_schedule"
-	// KindCollectionStatement: MKG gửi bảng kê số cuộn (hoặc bản sửa) → quản lý HTX xác nhận / tranh chấp (G3-2).
-	KindCollectionStatement = "collection_statement"
 )
 
 // CollectionScheduleReceivedV1 là payload khi lịch gom của HTX mới có hoặc đổi

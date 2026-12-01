@@ -1,0 +1,20 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://contracts.agrigreen.vn/events/pf.apiclient.roll_count_statement.received/v1",
+  "title": "pf.apiclient.roll_count_statement.received — payload",
+  "description": "Sổ song phương ở lõi (pf/apiclient) nhận một revision bảng kê số cuộn của MKG cho Nút HTX (NDC-MKG-VALVE-BILATERAL-NOTIFY #338). Job apiclient_bilateral_notify phát dưới chính tenant chủ của cặp (tenant của phong bì); hệ HTX (pf/cooperative) báo quản lý HTX của Nút htx_ref cần xác nhận hoặc tranh chấp theo revision này. Chỉ số cuộn, ngày gom — không dữ liệu cá nhân, không thửa.",
+  "x-event-type": "pf.apiclient.roll_count_statement.received",
+  "x-schema-version": 1,
+  "x-producer": "pf/apiclient",
+  "type": "object",
+  "required": ["record_id", "pair_id", "htx_ref", "statement_ref", "collected_on", "rolls", "revision"],
+  "properties": {
+    "record_id": { "type": "string", "format": "uuid" },
+    "pair_id": { "type": "string", "format": "uuid" },
+    "htx_ref": { "type": "string", "format": "uuid" },
+    "statement_ref": { "type": "string", "format": "uuid" },
+    "collected_on": { "type": "string", "format": "date" },
+    "rolls": { "type": "integer" },
+    "revision": { "type": "integer" }
+  }
+}

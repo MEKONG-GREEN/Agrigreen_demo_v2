@@ -17,6 +17,7 @@
 //	metrics_snapshot      00:45 hằng ngày (sau anchor): ghi sổ chỉ số của hôm qua + ảnh chụp lớp GIS (pf/metrics, G3)
 //	mrv_review_escalation mỗi 15 phút: hồ sơ MRV chờ duyệt quá hạn → báo người duyệt, rồi quản trị TTKN tỉnh (KN US-MRV-06)
 //	price_calendar        mỗi phút: mốc khóa nhập giá 12:00 (±1 phút) + nhắc nhập giá lần 1/2 (pf/price, Báo giá FN-AD-04.04, FN-XA-03.04)
+//	apiclient_bilateral_notify  mỗi phút: lịch gom / bảng kê MKG mới trong sổ song phương → sự kiện ở tenant chủ → báo quản lý HTX (#338)
 //
 // Khi có lịch, worker đăng ký các gauge (gauges.go) — ADR-0006: ag.sync.conflict.overdue
 // (xung đột đồng bộ quá SLA, theo tenant), ag.db.standby_replication_lag (chỉ khi có
@@ -704,6 +705,16 @@ func buildSchedule(ctx context.Context, log *slog.Logger, jobs string) (*opsSche
 			}
 		}
 	}
+	if selected(jobs, apiclientport.JobBilateralNotify) {
+		// #338: bản ghi song phương mới → sự kiện ở outbox của tenant chủ của cặp; tìm (tenant chủ, Nút HTX) bằng ag_ops_jobs
+		// (hai cột của pf_apiclient.bilateral_pair_event), đọc và ghi dưới chính tenant chủ bằng r_apiclient.
+		bjs, err := apiclientBilateralNotifyJobs(ctx, direct, &closeFn, out.pools[migrations.PF], log)
+		if err != nil {
+			closeFn()
+			return nil, func() {}, err
+		}
+		js = append(js, bjs...)
+	}
 	if selected(jobs, apiclientport.JobWebhookDispatch) && os.Getenv(apiclientport.EnvOperatorTenant) != "" {
 		// W5.7 (ADR-0033 §4): giao chỉ báo cursor tới webhook + ngắt mạch, r_apiclient; cần AG_WEBHOOK_KEY_V<n>.
 		wjs, err := apiclientWebhookJobs(ctx, direct, &closeFn, log)
@@ -757,6 +768,7 @@ func buildSchedule(ctx context.Context, log *slog.Logger, jobs string) (*opsSche
 			extport.JobEmailDigest + ", " + reports.JobSchedules + ", " + mechport.JobAreaFeedCheck + ", " + metricsport.JobMetricsSnapshot +
 			", " + mrvport.JobReviewEscalator + ", " + extension.JobReportCycle + ", " + extension.JobCNTSAlert +
 			", " + apiclientport.JobKeyExpiry + ", " + apiclientport.JobFeedBuild + ", " + apiclientport.JobFeedRetention + ", " + apiclientport.JobWebhookDispatch +
+			", " + apiclientport.JobBilateralNotify +
 			", " + priceport.JobCalendar + ", " + hrm.JobPromotionScan + ")")
 	}
 	out.s = &schedule.Scheduler{Clock: clk, Log: log, Jobs: js}

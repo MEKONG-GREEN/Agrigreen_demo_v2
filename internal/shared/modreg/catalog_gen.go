@@ -55,7 +55,7 @@ var catalogDepends = map[string][]string{
 	"pf/contact":       {"vault/identity"},
 	"pf/content":       {"pf/masterdata", "pf/party", "pf/sync"},
 	"pf/cooperative":   {"pf/apiclient", "pf/geo", "pf/masterdata", "pf/metrics", "pf/notify", "pf/party", "pf/reports", "pf/sync", "vault/identity"},
-	"pf/cropcycle":     {"pf/notify", "pf/party", "pf/sync"},
+	"pf/cropcycle":     {"pf/party", "pf/sync"},
 	"pf/evidence":      {"vault/identity"},
 	"pf/extension":     {"pf/accounts", "pf/contact", "pf/evidence", "pf/export", "pf/forms", "pf/geo", "pf/hrm", "pf/masterdata", "pf/metrics", "pf/notify", "pf/party", "pf/price", "pf/reports", "pf/sync", "vault/identity"},
 	"pf/forms":         {"pf/sync", "pf/workflow"},

@@ -64,7 +64,9 @@ provides:
     - pf_cooperative_pub.shared_profiles/v1
   data_products: []
 consumes:
-  events: []
+  events:
+    - pf.apiclient.collection_schedule.received/v1
+    - pf.apiclient.roll_count_statement.received/v1
   publications:
     - pf_cooperative_pub.boundary_geometry/v1
     - pf_cooperative_pub.confirmations/v1

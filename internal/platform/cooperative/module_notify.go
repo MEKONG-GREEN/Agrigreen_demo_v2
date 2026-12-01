@@ -13,6 +13,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/MEKONG-GREEN/Agrigreen_demo_v2/contracts/events"
 	"github.com/MEKONG-GREEN/Agrigreen_demo_v2/internal/platform/cooperative/port"
 	notifyport "github.com/MEKONG-GREEN/Agrigreen_demo_v2/internal/platform/notify/port"
 	partyport "github.com/MEKONG-GREEN/Agrigreen_demo_v2/internal/platform/party/port"
@@ -23,23 +24,29 @@ import (
 func NotificationKinds() notifyport.KindRegistration {
 	return notifyport.KindRegistration{Kinds: []string{
 		port.KindHouseholdRegistered, port.KindHouseholdMembershipChanged, port.KindFarmLogPending, port.KindFarmLogReviewed, port.KindSeasonOpened,
+		port.KindCollectionSchedule, port.KindCollectionStatement,
 	}}
 }
 
 // NotificationConsumers bổ sung sự kiện HTX vào nhóm pf.notify.party (5) và pf.notify.cropcycle (6) — giữ nguyên
-// danh mục hàng đợi đã triển khai.
+// danh mục hàng đợi đã triển khai. Lịch gom / bảng kê của sổ song phương (pf/apiclient, #338) vào nhóm 6 thay sự kiện van
+// của pf/cropcycle.
 func NotificationConsumers() notifyport.ConsumerRegistration {
 	return notifyport.ConsumerRegistration{Definitions: []notifyport.ConsumerDefinition{
 		{Name: notifyport.ConsumerParty, Order: 5, Events: []string{port.EventHouseholdRegistered, port.EventHouseholdMembershipChanged}},
-		{Name: notifyport.ConsumerCropCycle, Order: 6, Events: []string{port.EventFarmLogRecorded, port.EventFarmLogReviewed, port.EventSeasonOpened}},
+		{Name: notifyport.ConsumerCropCycle, Order: 6, Events: []string{port.EventFarmLogRecorded, port.EventFarmLogReviewed, port.EventSeasonOpened,
+			events.EventApiclientCollectionScheduleReceived, events.EventApiclientRollCountStatementReceived}},
 	}}
 }
 
-// NotificationRenderers dựng thông báo nhật ký và mở vụ (không cần tra cứu).
+// NotificationRenderers dựng thông báo nhật ký, mở vụ và lịch gom / bảng kê MKG (không cần tra cứu).
 func NotificationRenderers() []notifyport.EventRendererRegistration {
 	return []notifyport.EventRendererRegistration{{
 		Events: []string{port.EventFarmLogRecorded, port.EventFarmLogReviewed, port.EventSeasonOpened},
 		Render: renderSeasonNotification,
+	}, {
+		Events: []string{events.EventApiclientCollectionScheduleReceived, events.EventApiclientRollCountStatementReceived},
+		Render: renderCollectionNotification,
 	}}
 }
 
@@ -112,6 +119,61 @@ func renderSeasonNotification(event string, payload json.RawMessage, at time.Tim
 		return []notifyport.NotificationDraft{d}, nil
 	}
 	return nil, nil
+}
+
+// collectionScheduleStatus là nhãn trạng thái lịch gom MKG.
+var collectionScheduleStatus = map[string]string{
+	"planned": "dự kiến", "confirmed": "đã chốt", "in_progress": "đang gom", "completed": "đã gom xong", "cancelled": "đã hủy",
+}
+
+// renderCollectionNotification báo quản lý HTX của đúng Nút HTX (htx_ref) khi sổ song phương nhận lịch gom / bảng kê MKG
+// (sự kiện ở tenant chủ của cặp — #338); revision > 1 là bản MKG sửa. Mở /htx/thu-gom để xem, xác nhận hoặc tranh chấp.
+func renderCollectionNotification(event string, payload json.RawMessage, at time.Time) ([]notifyport.NotificationDraft, error) {
+	var (
+		htx, subject      uuid.UUID
+		kind, title, body string
+	)
+	switch event {
+	case events.EventApiclientCollectionScheduleReceived:
+		var p events.ApiclientCollectionScheduleReceivedV1
+		if err := decodeNotification(event, payload, &p); err != nil {
+			return nil, err
+		}
+		htx, subject, kind = p.HTXRef, p.ScheduleRef, port.KindCollectionSchedule
+		title = "Lịch gom rơm mới của Mekong Green"
+		if p.Revision > 1 {
+			title = "Lịch gom rơm đã thay đổi"
+		}
+		body = fmt.Sprintf("Xã %s, từ %s đến %s — %s.", p.CommuneCode, viDay(p.WindowFrom), viDay(p.WindowTo), collectionScheduleStatus[p.Status])
+	case events.EventApiclientRollCountStatementReceived:
+		var p events.ApiclientRollCountStatementReceivedV1
+		if err := decodeNotification(event, payload, &p); err != nil {
+			return nil, err
+		}
+		htx, subject, kind = p.HTXRef, p.StatementRef, port.KindCollectionStatement
+		title = "Bảng kê số cuộn cần xác nhận"
+		if p.Revision > 1 {
+			title = "Bảng kê số cuộn đã được MKG sửa — cần xác nhận lại"
+		}
+		body = fmt.Sprintf("MKG ghi %d cuộn đã gom ngày %s — mở để xác nhận hoặc tranh chấp.", p.Rolls, viDay(p.CollectedOn))
+	default:
+		return nil, nil
+	}
+	if htx == uuid.Nil {
+		return nil, nil
+	}
+	d := draft(kind, title, body, "/htx/thu-gom", subject, at.UTC())
+	d.Audience = coopManagers(htx)
+	return []notifyport.NotificationDraft{d}, nil
+}
+
+// viDay đổi YYYY-MM-DD sang DD/MM/YYYY (giữ nguyên nếu sai dạng).
+func viDay(s string) string {
+	t, err := time.Parse(time.DateOnly, s)
+	if err != nil {
+		return s
+	}
+	return t.Format("02/01/2006")
 }
 
 var membershipLabel = map[string]string{

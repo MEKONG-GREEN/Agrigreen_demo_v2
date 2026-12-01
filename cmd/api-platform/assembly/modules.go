@@ -579,11 +579,11 @@ func dlqDepthFromEnv() func(context.Context) (map[string]int64, error) {
 // (NDC-MKG-NOTIFY-REG, báo cáo #324 D-05): lõi không import port của hệ. Ghép ở tệp này (gốc lắp ráp đã nối ba hệ) để
 // notify_consumers.go không ghép thêm hệ. Thứ tự HTX trước MKG giữ thứ tự sự kiện của nhóm pf.notify.cropcycle.
 func systemNotificationConsumers() []notifyport.ConsumerRegistration {
-	return []notifyport.ConsumerRegistration{cooperative.NotificationConsumers(), cropcycle.NotificationConsumers(), mechanization.NotificationConsumers()}
+	return []notifyport.ConsumerRegistration{cooperative.NotificationConsumers(), mechanization.NotificationConsumers()}
 }
 
 func systemNotificationRenderers() []notifyport.EventRendererRegistration {
-	return slices.Concat(cooperative.NotificationRenderers(), cropcycle.NotificationRenderers(), mechanization.NotificationRenderers())
+	return slices.Concat(cooperative.NotificationRenderers(), mechanization.NotificationRenderers())
 }
 
 // systemNotificationBuilders: staff là danh bạ cán bộ nhận thông báo nông hộ (nil → thông báo chủ đề theo xã).
@@ -592,5 +592,5 @@ func systemNotificationBuilders(staff notifyport.StaffDirectory) []notifyport.Ev
 }
 
 func systemNotificationKinds() []notifyport.KindRegistration {
-	return []notifyport.KindRegistration{cooperative.NotificationKinds(), cropcycle.NotificationKinds(), mechanization.NotificationKinds()}
+	return []notifyport.KindRegistration{cooperative.NotificationKinds(), mechanization.NotificationKinds()}
 }
