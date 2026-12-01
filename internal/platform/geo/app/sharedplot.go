@@ -17,6 +17,7 @@ import (
 	"errors"
 	"net/http"
 	"regexp"
+	"slices"
 	"strings"
 	"unicode/utf8"
 
@@ -151,6 +152,9 @@ func (s *Service) ImportSharedPlots(ctx context.Context, in SharedPlotImportInpu
 		return SharedPlotImportReport{}, s.recordImportFailure(ctx, rec, err)
 	}
 	cands := s.screen(in.Plots, &rep)
+	// Ghi theo thứ tự khoá duy nhất (tenant, nguồn, mã thửa nguồn — tenant và nguồn cố định trong lời gọi): hai lô đồng
+	// thời cùng tập mã nhưng khác thứ tự chờ khoá theo cùng một chiều, không khoá chéo nhau (40P01).
+	slices.SortFunc(cands, func(a, b candidate) int { return strings.Compare(a.ref, b.ref) })
 	err = s.inTx(ctx, p.TenantID, func(tx pgx.Tx) error {
 		for _, c := range cands {
 			if err := s.importOne(ctx, tx, p, c, &rep); err != nil {

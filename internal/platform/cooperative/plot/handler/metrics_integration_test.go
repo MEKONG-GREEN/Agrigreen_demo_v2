@@ -2,6 +2,7 @@ package handler_test
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"testing"
 	"time"
@@ -12,6 +13,8 @@ import (
 	"github.com/MEKONG-GREEN/Agrigreen_demo_v2/internal/platform/cooperative/plot/app"
 	metricsport "github.com/MEKONG-GREEN/Agrigreen_demo_v2/internal/platform/metrics/port"
 	"github.com/MEKONG-GREEN/Agrigreen_demo_v2/internal/shared/clock"
+	shareddb "github.com/MEKONG-GREEN/Agrigreen_demo_v2/internal/shared/db"
+	"github.com/MEKONG-GREEN/Agrigreen_demo_v2/internal/shared/pgtest"
 	"github.com/MEKONG-GREEN/Agrigreen_demo_v2/internal/shared/tenant"
 )
 
@@ -58,6 +61,30 @@ func TestMetricsPlotsDigitisedAsOf(t *testing.T) {
 	}
 	if got := val(cut, "31117"); got != "1" {
 		t.Fatalf("xã 31117 tại cutoff: %s", got)
+	}
+	// #336: bản sao đã phát lại tới cutoff → AsOfAt, Scopes đọc bản sao; chưa → primary. Giá trị như nguồn không nối bản sao.
+	wantScopes, err := src.Scopes(ctx, "geo.plots_digitised", day, f.tenant)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		replay  time.Time
+		replica bool
+	}{{time.Now().Add(72 * time.Hour), true}, {cut.Add(-time.Hour), false}} {
+		sb := &pgtest.Standby{DB: f.pool, Replay: c.replay}
+		rs := src
+		rs.Replica = shareddb.ForModule(sb, coopDB)
+		v, err := rs.AsOfAt(ctx, "geo.plots_digitised", day, late, metricsport.Scope{TenantID: f.tenant})
+		if err != nil || v.Value.String() != val(late) {
+			t.Fatalf("bản sao (phát lại %v): giá trị %s %v, mong %s", c.replica, v.Value, err, val(late))
+		}
+		scopes, err := rs.Scopes(ctx, "geo.plots_digitised", day, f.tenant)
+		if err != nil || fmt.Sprint(scopes) != fmt.Sprint(wantScopes) {
+			t.Fatalf("bản sao (phát lại %v): phạm vi %v %v, mong %v", c.replica, scopes, err, wantScopes)
+		}
+		if got := sb.Reads(); (got == 2) != c.replica || (got == 0) == c.replica {
+			t.Fatalf("bản sao phát lại tới cutoff = %v: %d truy vấn đọc trên bản sao", c.replica, got)
+		}
 	}
 
 	var bid uuid.UUID

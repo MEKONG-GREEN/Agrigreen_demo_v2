@@ -3,6 +3,7 @@ package handler_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"testing"
 	"time"
@@ -10,6 +11,8 @@ import (
 	"github.com/MEKONG-GREEN/Agrigreen_demo_v2/internal/platform/cooperative/season/app"
 	metricsport "github.com/MEKONG-GREEN/Agrigreen_demo_v2/internal/platform/metrics/port"
 	"github.com/MEKONG-GREEN/Agrigreen_demo_v2/internal/shared/clock"
+	shareddb "github.com/MEKONG-GREEN/Agrigreen_demo_v2/internal/shared/db"
+	"github.com/MEKONG-GREEN/Agrigreen_demo_v2/internal/shared/pgtest"
 )
 
 // pf/metrics cc.season_area_ha, cc.yield_t_per_ha theo vụ (Scope.Dimension "DX-2026"):
@@ -61,5 +64,26 @@ func TestMetricsSeasonAreaYieldAsOf(t *testing.T) {
 	scopes, err := src.Scopes(ctx, "cc.season_area_ha", clock.BusinessDate(time.Now()), f.tenant)
 	if err != nil || len(scopes) != 2 || scopes[0].Dimension != "DX-2026" || len(scopes[1].Units) != 1 {
 		t.Fatalf("scopes: %+v %v", scopes, err)
+	}
+	// #336: bản sao đã phát lại tới cutoff → AsOfAt, Scopes đọc bản sao; chưa → primary. Giá trị như nguồn không nối bản sao.
+	want, _ := val("cc.yield_t_per_ha", late)
+	for _, c := range []struct {
+		replay  time.Time
+		replica bool
+	}{{time.Now().Add(72 * time.Hour), true}, {cut.Add(-time.Hour), false}} {
+		sb := &pgtest.Standby{DB: f.pool, Replay: c.replay}
+		rs := src
+		rs.Replica = shareddb.ForModule(sb, shareddb.Module("pf/cooperative"))
+		v, err := rs.AsOfAt(ctx, "cc.yield_t_per_ha", day, late, metricsport.Scope{TenantID: f.tenant, Dimension: "DX-2026"})
+		if err != nil || v.Value.String() != want {
+			t.Fatalf("bản sao (phát lại %v): năng suất %s %v, mong %s", c.replica, v.Value, err, want)
+		}
+		got, err := rs.Scopes(ctx, "cc.season_area_ha", clock.BusinessDate(time.Now()), f.tenant)
+		if err != nil || fmt.Sprint(got) != fmt.Sprint(scopes) {
+			t.Fatalf("bản sao (phát lại %v): phạm vi %v %v, mong %v", c.replica, got, err, scopes)
+		}
+		if n := sb.Reads(); (n == 2) != c.replica || (n == 0) == c.replica {
+			t.Fatalf("bản sao phát lại tới cutoff = %v: %d truy vấn đọc trên bản sao", c.replica, n)
+		}
 	}
 }

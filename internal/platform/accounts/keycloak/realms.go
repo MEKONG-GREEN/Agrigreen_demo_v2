@@ -31,7 +31,9 @@ type RealmDirectory interface {
 //   - Thao tác theo id: id người dùng là duy nhất trên cả instance (htx-realm-move xóa ở realm cũ rồi mới nhập vào
 //     realm mới), nên tài khoản chỉ ở một realm. Mỗi lần gọi đều tra realm HTX trước, không có thì dùng Main. Không
 //     đệm kết quả tra, vì htx-realm-move có thể chuyển hoặc quay lui bất cứ lúc nào. Phải tra trước chứ không chờ
-//     404: attack-detection và /events của realm khác trả kết quả rỗng chứ không 404.
+//     404: attack-detection và /events của realm khác trả kết quả rỗng chứ không 404. Realm HTX lỗi (sập, quá
+//     hạn — khác ErrUserNotFound) thì tra realm chính: có thì dùng realm chính (id duy nhất trên instance nên không
+//     nhầm tài khoản), không có thì trả lỗi gốc của realm HTX chứ không trả "không có người dùng" (#336).
 //   - Tìm: kết quả HTX rồi tới Main. First/Max phân trang liền mạch qua hai realm.
 type Realms struct {
 	Main, HTX RealmDirectory
@@ -60,6 +62,9 @@ func (r *Realms) of(ctx context.Context, id uuid.UUID) (RealmDirectory, error) {
 	case errors.Is(err, port.ErrUserNotFound):
 		return r.Main, nil
 	}
+	if _, merr := r.Main.GetUser(ctx, id); merr == nil {
+		return r.Main, nil
+	}
 	return nil, err
 }
 
@@ -71,13 +76,20 @@ func (r *Realms) CreateUser(ctx context.Context, nu port.NewUser) (uuid.UUID, er
 	return r.Main.CreateUser(ctx, nu)
 }
 
-// GetUser đọc ở realm htx, không có thì ở realm chính.
+// GetUser đọc ở realm htx, không có thì ở realm chính. Realm htx lỗi → người dùng ở realm chính nếu có, không thì
+// lỗi gốc của realm htx.
 func (r *Realms) GetUser(ctx context.Context, id uuid.UUID) (port.User, error) {
 	u, err := r.HTX.GetUser(ctx, id)
-	if errors.Is(err, port.ErrUserNotFound) {
+	switch {
+	case err == nil:
+		return u, nil
+	case errors.Is(err, port.ErrUserNotFound):
 		return r.Main.GetUser(ctx, id)
 	}
-	return u, err
+	if mu, merr := r.Main.GetUser(ctx, id); merr == nil {
+		return mu, nil
+	}
+	return port.User{}, err
 }
 
 // FindUsers nối kết quả realm htx rồi realm chính. Vị trí First đếm liền qua hai realm: hết người ở realm htx thì

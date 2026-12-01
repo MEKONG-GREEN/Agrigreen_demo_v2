@@ -439,6 +439,7 @@ func Build(ctx context.Context, open PoolOpener, clk clock.Clock, ext External) 
 			return Modules{}, pools, err
 		}
 		pools = append(pools, replica)
+		coop.UseReplica(replica) // #336: nguồn chỉ số của hệ HTX đọc bản sao (vai r_cooperative) như pf/metrics
 	}
 	// NDC-MKG-CROPCYCLE-PUB (#328): sổ vụ và sản lượng (cc.season_area_ha, cc.yield_t_per_ha — source_module
 	// "pf/cropcycle" đã ghim) cũng do hệ HTX cài nguồn trên view nó công bố.
