@@ -18,6 +18,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/MEKONG-GREEN/Agrigreen_demo_v2/internal/platform/apiclient/app"
+	bilateralapp "github.com/MEKONG-GREEN/Agrigreen_demo_v2/internal/platform/apiclient/bilateral/app"
 	"github.com/MEKONG-GREEN/Agrigreen_demo_v2/internal/platform/apiclient/domain"
 	"github.com/MEKONG-GREEN/Agrigreen_demo_v2/internal/platform/apiclient/handler"
 	"github.com/MEKONG-GREEN/Agrigreen_demo_v2/internal/platform/apiclient/port"
@@ -55,7 +56,7 @@ type Deps struct {
 	OperatorTenant uuid.UUID
 	// Store: kho đối tượng trong lãnh thổ cho tệp xuất.
 	Store objstore.Store
-	// Collection: nguồn collection_volume (pf/cropcycle — đợt G5-1 S/D nối).
+	// Collection: nguồn collection_volume (CollectionVolumeSource của chính module, tính từ sổ song phương — #330).
 	Collection port.CollectionVolumeSource
 	// Sandbox: môi trường thử của đối tác (W5.8, SandboxFromEnv) — khóa agks_.
 	Sandbox bool
@@ -64,8 +65,9 @@ type Deps struct {
 
 // Module là pf/apiclient đã nối.
 type Module struct {
-	svc *app.Service
-	wh  webhookWiring // W5.7 (webhook_wire.go)
+	svc  *app.Service
+	wh   webhookWiring            // W5.7 (webhook_wire.go)
+	coll *bilateralapp.Collection // NDC-MKG-VALVE-BILATERAL (bilateral_wire.go)
 }
 
 // New tạo module với pool vai apiclient_app. Ở worker, db có thể nil (handler xuất chạy trong giao
@@ -94,7 +96,7 @@ func OperatorTenantFromEnv() (uuid.UUID, error) {
 	return uuid.Parse(v)
 }
 
-// UseCollectionSource nối nguồn collection_volume (pf/cropcycle) sau khi dựng.
+// UseCollectionSource nối nguồn collection_volume sau khi dựng (gốc lắp ráp truyền CollectionVolumeSource của chính module).
 func (m *Module) UseCollectionSource(src port.CollectionVolumeSource) { m.svc.Collection = src }
 
 // Service trả use case (cmd/api-public dựng bề mặt Public từ đây).
@@ -165,7 +167,7 @@ func (m *Module) ExportHandler() inbox.Handler { return m.svc.HandleExportReques
 // Feed và tập dữ liệu dựng sẵn (W5.3)
 // ---------------------------------------------------------------------------
 
-// UseFeedSources nối nguồn ô thô của tập tổng hợp (pf/cropcycle), danh sách tenant đóng góp và tham số k
+// UseFeedSources nối nguồn ô thô của tập tổng hợp (AggregateSource của chính module), danh sách tenant đóng góp và tham số k
 // (pf/masterdata) cho job dựng feed — gốc lắp ráp cmd/worker gọi sau khi dựng.
 func (m *Module) UseFeedSources(src port.AggregateSource, contrib port.Contributors, p params.Params) {
 	m.svc.Aggregates, m.svc.Contributors, m.svc.Params = src, contrib, p
@@ -177,8 +179,8 @@ func (m *Module) UsePartnerFeedSources(src map[string]port.PartnerSource, granto
 	m.svc.PartnerSources, m.svc.Grantors = src, grantors
 }
 
-// UseBilateral (W5.6, ADR-0034) nối sổ song phương của pf/cooperative: nguồn feed của cặp (job dựng feed) — gốc lắp ráp
-// cmd/worker gọi; cổng tích hợp nối qua PublicDeps.Bilateral và IngestDeps.Bilateral.
+// UseBilateral (W5.6, ADR-0034) nối sổ song phương (BilateralLedger của chính module từ #330): nguồn feed của cặp (job
+// dựng feed) — gốc lắp ráp cmd/worker gọi; cổng tích hợp nối qua PublicDeps.Bilateral và IngestDeps.Bilateral.
 func (m *Module) UseBilateral(l port.BilateralLedger) { m.svc.Bilateral = l }
 
 // BuildFeeds dựng một phiên bản mỗi tập có nguồn (thân job port.JobFeedBuild; kiểm thử gọi trực tiếp).

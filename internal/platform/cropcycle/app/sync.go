@@ -16,7 +16,8 @@ import (
 // (docs/dev/sync-contract.md). Vụ, nhật ký, SOP thuộc pf/cooperative từ W3.3.
 type SyncSource struct{ Svc *Service }
 
-// SyncSink là chiều lên htx_collection_response.
+// SyncSink là chiều lên htx_collection_response: van đã đóng (#330) — mọi bản ghi bị từ chối 410 cropcycle.valve_closed
+// (App HTX gửi phản hồi qua sổ song phương ở lõi).
 type SyncSink struct{ Svc *Service }
 
 var (
@@ -73,31 +74,10 @@ func rejected(id uuid.UUID, err error) syncport.Result {
 	return syncport.Result{ID: id, Status: syncport.StatusRejected, Code: pr.Code, Errors: errs}
 }
 
-// Accept thực hiện syncport.Sink: idempotent theo IdemKey (sổ chống trùng).
-func (snk SyncSink) Accept(ctx context.Context, _ authz.Scope, rec syncport.Record) syncport.Result {
-	if rec.IdemKey == "" {
-		return rejected(rec.ID, problem.Validation.WithField("idem_key", "bắt buộc"))
-	}
-	if rec.ID.Version() != 7 {
-		return rejected(rec.ID, problem.Validation.WithField("id", "phải là UUIDv7"))
-	}
-	if rec.EventTime.IsZero() {
-		return rejected(rec.ID, problem.Validation.WithField("event_time", "bắt buộc (R-13)"))
-	}
-	var device *string
-	if rec.DeviceID != uuid.Nil {
-		d := rec.DeviceID.String()
-		device = &d
-	}
+// Accept thực hiện syncport.Sink: van thu gom thôi nhận ghi (#330) — từ chối mọi bản ghi htx_collection_response.
+func (snk SyncSink) Accept(_ context.Context, _ authz.Scope, rec syncport.Record) syncport.Result {
 	if rec.Entity != port.EntityCollectionResponse {
 		return rejected(rec.ID, problem.Validation.WithField("entity", "không thuộc module pf/cropcycle"))
 	}
-	replayed, err := snk.collectionResponse(ctx, rec, device)
-	switch {
-	case err != nil:
-		return rejected(rec.ID, err)
-	case replayed:
-		return syncport.Result{ID: rec.ID, Status: syncport.StatusDuplicate}
-	}
-	return syncport.Result{ID: rec.ID, Status: syncport.StatusAccepted}
+	return rejected(rec.ID, ErrValveClosed)
 }

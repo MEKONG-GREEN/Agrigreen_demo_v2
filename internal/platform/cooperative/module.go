@@ -83,11 +83,10 @@ type Module struct {
 	season *seasonapp.Service
 	plot   *plotapp.Service
 	member *memberapp.Service
-	// W5.6 (ADR-0034): sổ song phương MKG ↔ HTX — phía HTX (route chỉ gắn sau UseBilateral) và cổng hẹp cho cổng
-	// tích hợp (BilateralLedger).
+	// W5.6 (ADR-0034): phía HTX của luồng song phương MKG ↔ HTX (route chỉ gắn sau UseBilateral); sổ ở lõi pf/apiclient
+	// từ #330.
 	bilateral   *bilateralapp.Service
 	bilateralOn bool
-	ledger      bilateralapp.Ledger
 	// D2 (ADR-0052): sổ neo HTX ở lõi chung pf/party từ #316 — hệ HTX chỉ đọc trạng thái xác nhận, bí danh qua hợp đồng
 	// pf_party_pub.v1_htx_anchor_aliases và trả số dòng dữ liệu của mình cho báo cáo nhận quyền.
 	anchors app.Anchors
@@ -105,8 +104,7 @@ func New(db tenant.Beginner, clk clock.Clock, deps Deps) *Module {
 	m.plot.Vault = deps.Farmers
 	m.season = &seasonapp.Service{DB: db, Clock: clk, Scope: deps.Scope, Orgs: deps.Orgs, Plots: m.plot, Params: deps.Params,
 		Catalogs: deps.Catalogs, GpsLog: deps.GpsLog, Members: memberships{m.member}, Units: deps.AdminUnits}
-	m.bilateral = &bilateralapp.Service{DB: db, Clock: clk}
-	m.ledger = bilateralapp.Ledger{DB: db, Clock: clk}
+	m.bilateral = &bilateralapp.Service{DB: db}
 	m.anchors = app.Anchors{DB: db}
 	m.plot.Anchors = m.anchors
 	m.svc.Store = store.Sources{
@@ -146,10 +144,12 @@ const EnvBilateralAllowProposed = "AG_BILATERAL_ALLOW_PROPOSED"
 var ErrBilateralProposedInProduction = errors.New("pf/cooperative: " + EnvBilateralAllowProposed +
 	" chỉ cho dev/test — production từ chối hợp đồng song phương proposed (C-12)")
 
-// UseBilateral (W5.6, ADR-0034) bật phía HTX của luồng song phương (/v1/bilateral/*): hợp đồng proposed chỉ phục vụ
-// ngoài production với allowProposed (AG_BILATERAL_ALLOW_PROPOSED=1) — production từ chối tới khi C-12 chấp nhận và
-// hợp đồng approved. Gọi trước RegisterApp.
-func (m *Module) UseBilateral(production, allowProposed bool) {
+// UseBilateral (W5.6, ADR-0034) bật phía HTX của luồng song phương (/v1/bilateral/*) trên sổ song phương ở lõi (cổng
+// apiclientport.BilateralHTX của pf/apiclient — #330): hợp đồng proposed chỉ phục vụ ngoài production với allowProposed
+// (AG_BILATERAL_ALLOW_PROPOSED=1) — production từ chối tới khi C-12 chấp nhận và hợp đồng approved. Gọi trước
+// RegisterApp.
+func (m *Module) UseBilateral(ledger apiclientport.BilateralHTX, production, allowProposed bool) {
+	m.bilateral.Ledger = ledger
 	m.bilateral.Production, m.bilateral.AllowProposed, m.bilateralOn = production, allowProposed && !production, true
 }
 
@@ -165,10 +165,6 @@ func (m *Module) RegisterApp(rg *gin.RouterGroup) {
 
 // Bilateral trả use case phía HTX của luồng song phương (kiểm thử, gốc lắp ráp).
 func (m *Module) Bilateral() *bilateralapp.Service { return m.bilateral }
-
-// BilateralLedger (W5.6) là cổng hẹp của sổ song phương cho cổng tích hợp (nạp theo lô bên a, feed của cặp, tổng kiểm
-// ngày) — chạy ở tenant đối tác, chỉ nhánh counterparty của chính sách hai bên.
-func (m *Module) BilateralLedger() apiclientport.BilateralLedger { return m.ledger }
 
 // RegisterAdmin gắn route Admin API (nhóm đã bắt buộc MFA).
 func (m *Module) RegisterAdmin(rg *gin.RouterGroup) {

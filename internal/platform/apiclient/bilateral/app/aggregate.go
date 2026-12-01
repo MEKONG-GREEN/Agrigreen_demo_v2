@@ -1,12 +1,12 @@
 package app
 
-// Nguồn ô THÔ của tập tổng hợp cho feed cổng tích hợp (W5.3, apiclientport.AggregateSource — ADR-0033 §2,
-// ADR-0035). pf/apiclient gọi cho từng tenant đóng góp rồi áp quy tắc k MỘT lần (xuyên tenant); ở đây KHÔNG ẩn,
-// chỉ gộp theo xã × vụ [× tháng] trên tenant chủ dữ liệu (pool vai của module — R-05):
-//   - harvest_progress_by_commune: vụ chưa hủy (pf/cooperative Seasons.Progress — W3.3, vụ ở pf_coop) — diện tích gieo, đã gặt (status completed), ngày
-//     gặt dự kiến của phần chưa gặt; đơn vị đếm = nông hộ;
-//   - collection_volume_by_commune: bảng kê thu gom hiện hành (cùng phép gộp với sản phẩm collection_volume) — số
-//     cuộn, diện tích thửa; đơn vị đếm = nông hộ.
+// Nguồn ô THÔ của tập tổng hợp cho feed cổng tích hợp (W5.3, apiclientport.AggregateSource — ADR-0033 §2, ADR-0035),
+// tính ở LÕI từ NDC-MKG-VALVE-BILATERAL (#330, D-01; trước đó pf/cropcycle). pf/apiclient gọi cho từng tenant đóng góp
+// rồi áp quy tắc k MỘT lần (xuyên tenant); ở đây KHÔNG ẩn, chỉ gộp theo xã × vụ [× tháng] trên tenant chủ dữ liệu:
+//   - harvest_progress_by_commune: vụ chưa hủy (hệ HTX qua CollectionFacts.SeasonProgress) — diện tích gieo, đã gặt
+//     (status completed), ngày gặt dự kiến của phần chưa gặt; đơn vị đếm = nông hộ;
+//   - collection_volume_by_commune: bảng kê số cuộn hiện hành của sổ song phương (cùng phép gộp với sản phẩm
+//     collection_volume) — số cuộn, diện tích thửa; đơn vị đếm = nông hộ.
 // Xã → tỉnh và phiên bản đơn vị hành chính (admin_unit_valid_from) tra pf/masterdata tại asOf (ADR-0032).
 // Units là mã nông hộ — chỉ để pf/apiclient đếm phân biệt trong bộ nhớ, không ra feed.
 
@@ -24,15 +24,13 @@ import (
 	"github.com/MEKONG-GREEN/Agrigreen_demo_v2/internal/shared/tenant"
 )
 
-var _ apiclientport.AggregateSource = (*Service)(nil)
-
 // AggregateCells cài đặt apiclientport.AggregateSource.
-func (s *Service) AggregateCells(ctx context.Context, dataset string, dataTenant uuid.UUID, asOf time.Time) ([]apiclientport.AggregateCell, error) {
+func (s *Collection) AggregateCells(ctx context.Context, dataset string, dataTenant uuid.UUID, asOf time.Time) ([]apiclientport.AggregateCell, error) {
 	if dataTenant == uuid.Nil {
 		return nil, tenant.ErrMissing
 	}
-	if s.Units == nil || s.Seasons == nil || (dataset == apiclientport.FeedCollectionVolume && s.PlotFacts == nil) {
-		return nil, ErrDependency.WithDetail("chưa nối pf/masterdata AdminUnits hoặc pf/cooperative Plots/Seasons")
+	if s.Units == nil || s.Facts == nil || s.DB == nil {
+		return nil, ErrCollectionDependency.WithDetail("chưa nối pf/masterdata AdminUnits hoặc dữ kiện HTX")
 	}
 	if asOf.IsZero() {
 		asOf = s.now()
@@ -66,7 +64,7 @@ func (u *unitVersions) get(code string) (partyport.AdminUnit, bool, error) {
 		return partyport.AdminUnit{}, false, nil
 	}
 	if err != nil {
-		return partyport.AdminUnit{}, false, ErrDependency.WithDetail("không đọc được đơn vị hành chính (pf/masterdata)").WithCause(err)
+		return partyport.AdminUnit{}, false, ErrCollectionDependency.WithDetail("không đọc được đơn vị hành chính (pf/masterdata)").WithCause(err)
 	}
 	u.cache[code] = v
 	return v, true, nil
@@ -93,10 +91,10 @@ func (u *unitVersions) place(commune, province string) (place, bool, error) {
 	return place{province: pu.Code, provinceFrom: pu.ValidFrom.Format(time.DateOnly), communeFrom: cu.ValidFrom.Format(time.DateOnly)}, true, nil
 }
 
-func (s *Service) harvestCells(ctx context.Context, dataTenant uuid.UUID, asOf time.Time, units *unitVersions) ([]apiclientport.AggregateCell, error) {
-	rows, err := s.Seasons.Progress(tenant.WithID(ctx, dataTenant), asOf)
+func (s *Collection) harvestCells(ctx context.Context, dataTenant uuid.UUID, asOf time.Time, units *unitVersions) ([]apiclientport.AggregateCell, error) {
+	rows, err := s.Facts.SeasonProgress(tenant.WithID(ctx, dataTenant), asOf)
 	if err != nil {
-		return nil, ErrDependency.WithDetail("không đọc được vụ (pf/cooperative)").WithCause(err)
+		return nil, ErrCollectionDependency.WithDetail("không đọc được vụ (hệ HTX)").WithCause(err)
 	}
 	type acc struct {
 		cell apiclientport.AggregateCell
@@ -153,7 +151,7 @@ func (s *Service) harvestCells(ctx context.Context, dataTenant uuid.UUID, asOf t
 	return out, nil
 }
 
-func (s *Service) volumeCells(ctx context.Context, dataTenant uuid.UUID, asOf time.Time, units *unitVersions) ([]apiclientport.AggregateCell, error) {
+func (s *Collection) volumeCells(ctx context.Context, dataTenant uuid.UUID, asOf time.Time, units *unitVersions) ([]apiclientport.AggregateCell, error) {
 	keys, aggs, err := s.volumeAggs(ctx, dataTenant, asOf)
 	if err != nil {
 		return nil, err

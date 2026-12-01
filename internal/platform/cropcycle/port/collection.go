@@ -3,37 +3,11 @@ package port
 import "github.com/google/uuid"
 
 // ---------------------------------------------------------------------------
-// G3-2: phía HTX của thu gom rơm MKG (g3-conventions §4, §5).
-//
-// MKG → nền tảng chỉ qua van công bố (contracts/publication/collection_schedule.json,
-// htx_collection_statement.json — người nhận pf/cropcycle); tên sự kiện và hợp đồng
-// khai lại ở đây vì vùng nền tảng không import mkg (R-03). Nền tảng → MKG chỉ qua
-// Application API công khai: MKG (tenant riêng, ADR-0020) kéo phản hồi của HTX bằng tài khoản
-// dịch vụ vai RoleMKGSync qua bề mặt đối tác GET /v1/partner/htx-collection/responses (bí danh
-// /v1/cropcycle/htx-collection/responses) sau khi kiểm cấp quyền chia sẻ htx_collection_responses
-// — không có hàng đợi pf → mkg.
+// G3-2: phía HTX của thu gom rơm MKG (g3-conventions §4, §5) — van collection_* ĐÃ ĐÓNG từ NDC-MKG-VALVE-BILATERAL
+// (#330, báo cáo #324 D-21, D-30): lịch gom, bảng kê, phản hồi đi qua sổ song phương ở lõi (pf/apiclient). Còn lại
+// entity đồng bộ của lịch sử van, loại thông báo và payload sự kiện received (danh mục hàng đợi pf.notify.cropcycle giữ
+// nguyên, không còn bên phát).
 // ---------------------------------------------------------------------------
-
-// RoleMKGSync là vai của tài khoản dịch vụ MKG (client agrigreen-mkg-sync, client
-// credentials) đọc bề mặt đối tác /v1/partner/* (ADR-0020). Luồng phản hồi chỉ gồm phản hồi thuộc
-// bảng kê do chính tenant của tài khoản gửi qua van; không đọc lịch gom, bảng kê hay dữ liệu khác.
-const RoleMKGSync = "mkg_sync"
-
-// Sự kiện van MKG (tên chốt ở contracts/publication/*.json).
-const (
-	EventMKGCollectionSchedulePublished     = "mkg.fieldops.collection_schedule.published"
-	EventMKGHTXCollectionStatementPublished = "mkg.fieldops.htx_collection_statement.published"
-	ContractCollectionSchedule              = "collection_schedule"
-	ContractHTXCollectionStatement          = "htx_collection_statement"
-)
-
-// CollectionValveConsumer là consumer của worker nhận hai sự kiện van, kiểm payload
-// bằng bộ kiểm hợp đồng lúc chạy (contracts/publication), ghi sổ nhận + bảng chiếu
-// (idempotent theo ref + revision, bản revision lớn nhất là hiện hành).
-const CollectionValveConsumer = "pf.cropcycle.htx_collection_valve"
-
-// CollectionValveEvents là các sự kiện consumer CollectionValveConsumer đăng ký.
-var CollectionValveEvents = []string{EventMKGCollectionSchedulePublished, EventMKGHTXCollectionStatementPublished}
 
 // Entity đồng bộ ngoại tuyến của App HTX (quản lý HTX).
 const (

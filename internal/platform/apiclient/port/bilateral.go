@@ -1,17 +1,17 @@
 package port
 
-// Luồng song phương (W5.6 — ADR-0034, kiến trúc v4.1 §38.2): sổ song phương MKG ↔ HTX ở module chủ pf/cooperative
-// (schema pf_coop, chính sách hai bên p_pair). Cổng tích hợp (bên a — đối tác, ở đây MKG) chỉ đi qua cổng hẹp
-// BilateralLedger này với tenant của khách hàng API (lấy từ bản ghi khóa, không bao giờ từ request); module chủ cài đặt
-// và gốc lắp ráp nối (cmd/integration-gateway/assembly, cmd/worker). Kiểu chỉ thư viện chuẩn + uuid.
+// Luồng song phương (W5.6 — ADR-0034, kiến trúc v4.1 §38.2): sổ song phương MKG ↔ HTX ở LÕI CHUNG — module pf/apiclient
+// (schema pf_apiclient, chính sách hai bên p_pair; NDC-MKG-VALVE-BILATERAL #330 chuyển từ pf_coop của hệ HTX). Cổng tích
+// hợp (bên a — đối tác, ở đây MKG) chỉ đi qua cổng hẹp BilateralLedger với tenant của khách hàng API (lấy từ bản ghi khóa,
+// không bao giờ từ request); hệ HTX (bên b) đi qua BilateralHTX sau khi tự kiểm vai và Nút. Kiểu chỉ thư viện chuẩn + uuid.
 //
 //   - Nạp theo lô (W5.4): collection_schedule, roll_count_statement (author_side a) → AppendCounterparty.
 //   - Feed của cặp GET /v1/feeds/bilateral?pair=<htx_ref>: kho feed W5.3, phân vùng = PairID; job pf/apiclient chép
 //     bản ghi của sổ theo seq của cặp (PairRecords).
 //   - Tổng kiểm theo ngày bilateral_day.v1 (W5.7, R-INT-10) trên sổ thật (DayRecords).
 //
-// Bản ghi song phương KHÔNG BAO GIỜ tham gia tổng hợp, chỉ số, view _pub, r_agg, sản phẩm dữ liệu hay feed nào khác
-// ngoài feed của cặp (ADR-0034 §1, §5).
+// Bản ghi song phương chỉ hai bên thấy; ngoại lệ duy nhất (D-01, ADR-0034 §5 bổ sung): roll_count_statement bản hiện
+// hành vào ô k-ẩn danh của collection_volume / collection_volume_by_commune, tính ở chính module chủ.
 
 import (
 	"context"
@@ -122,4 +122,42 @@ type BilateralLedger interface {
 	// DayRecords trả bản ghi của hợp đồng contract (mọi cặp của counterparty, hoặc chỉ pairID khác Nil) có recorded_at
 	// trong [from, to).
 	DayRecords(ctx context.Context, counterparty uuid.UUID, contract string, pairID uuid.UUID, from, to time.Time) ([]BilateralRecord, error)
+}
+
+// Mã lỗi phía HTX của sổ song phương (giữ nguyên mã từ khi sổ ở pf/cooperative — hợp đồng HTTP /v1/bilateral/* không
+// đổi; docs/errors.md mục pf/cooperative — luồng song phương).
+var (
+	// ErrBilateralPairState: cặp đã ở trạng thái được yêu cầu (lập khi đang hiệu lực) hoặc vừa bị thao tác đồng thời.
+	ErrBilateralPairState = problem.New(http.StatusConflict, "cooperative.bilateral_pair_state", "Cặp song phương đã ở trạng thái này")
+	// ErrBilateralStatementUnknown: xác nhận trỏ tới revision bảng kê không có trong cặp của HTX.
+	ErrBilateralStatementUnknown = problem.New(http.StatusUnprocessableEntity, "cooperative.bilateral_statement_unknown",
+		"Không có bảng kê số cuộn (statement_ref, statement_revision) này trong cặp của HTX")
+	// ErrBilateralRollsMismatch: mkg_rolls của xác nhận khác số cuộn của revision bảng kê.
+	ErrBilateralRollsMismatch = problem.New(http.StatusUnprocessableEntity, "cooperative.bilateral_rolls_mismatch",
+		"mkg_rolls phải bằng số cuộn của revision bảng kê được phản hồi")
+)
+
+// HTXParty là bên b (HTX) của luồng song phương mà HỆ HTX đã xác thực trước khi gọi lõi (NDC-MKG-VALVE-BILATERAL #330):
+// người dùng vai coop_manager có đơn vị công tác là Nút HTX có hồ sơ, hợp đồng song phương phục vụ được ở môi trường này.
+type HTXParty struct {
+	Tenant uuid.UUID // tenant chủ của HTX (tenant của Principal)
+	Node   uuid.UUID // Nút HTX = htx_ref của hợp đồng
+	Actor  uuid.UUID // người dùng ghi (actor_ref)
+}
+
+// BilateralHTX là cổng của sổ song phương ở lõi cho phía HTX (bên b) — hệ HTX cài route /v1/bilateral/* và gọi cổng
+// này sau khi kiểm vai, Nút và trạng thái hợp đồng. Mọi giao dịch ở tenant chủ với app.node_id = Nút HTX (nhánh HTX của
+// chính sách hai bên: cán bộ cấp trên cùng tenant không thấy). Chỉ ghi thêm (RB-1).
+type BilateralHTX interface {
+	// HTXPairs liệt kê cặp (kể cả đã chấm dứt) của Nút HTX.
+	HTXPairs(ctx context.Context, h HTXParty) ([]BilateralPair, error)
+	// EstablishPair lập cặp với tenant đối tác (chỉ bên HTX lập). Đang hiệu lực → ErrBilateralPairState.
+	EstablishPair(ctx context.Context, h HTXParty, counterparty uuid.UUID) (BilateralPair, error)
+	// TerminatePair chấm dứt cặp của Nút HTX (lý do 10–500 ký tự). Không có / đã chấm dứt → ErrPairMissing.
+	TerminatePair(ctx context.Context, h HTXParty, pairID uuid.UUID, reason string) (BilateralPair, error)
+	// HTXRecords trả tối đa limit bản ghi của cặp (thuộc Nút HTX) có seq > after, theo seq.
+	HTXRecords(ctx context.Context, h HTXParty, pairID uuid.UUID, after int64, limit int) ([]BilateralRecord, error)
+	// Confirm ghi xác nhận / phản đối số cuộn (htx_roll_confirmation v1, kênh app). Idempotent theo confirmation_ref:
+	// cùng nội dung → (bản ghi cũ, false); khác → ErrBilateralKeyConflict.
+	Confirm(ctx context.Context, h HTXParty, raw []byte) (BilateralRecord, bool, error)
 }

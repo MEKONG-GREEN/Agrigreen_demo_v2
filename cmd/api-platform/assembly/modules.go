@@ -207,14 +207,6 @@ func Build(ctx context.Context, open PoolOpener, clk clock.Clock, ext External) 
 	g.UsePlots(coop.PlotGeometry())          // HTX US-GPS-01/03: khoảng cách tới lô của log GPS
 	g.UseMapLayers(coop.MapLayers())         // GIS FN-01, US-INT-02: lớp HTX, lớp thửa của bản đồ gộp
 	pty.UseSharedHTX(coop.SharedHTX())       // #317: hồ sơ HTX dùng chung — hệ HTX đưa xuống, lõi gác bằng share_grant
-	// W5.6 (ADR-0034, C-12): phía HTX của luồng song phương (/v1/bilateral/*) — hợp đồng còn proposed: chỉ bật ngoài
-	// production với AG_BILATERAL_ALLOW_PROPOSED=1; production từ chối khởi động nếu đặt.
-	if os.Getenv(cooperative.EnvBilateralAllowProposed) == "1" {
-		if residency.Production(os.Getenv) {
-			return Modules{}, pools, cooperative.ErrBilateralProposedInProduction
-		}
-		coop.UseBilateral(false, true)
-	}
 
 	cnt := content.New(unit, clk, content.Deps{Scope: pty.ScopeResolver(), Catalogs: md.Catalogs(), AdminUnits: md.AdminUnits(), Store: store})
 
@@ -237,14 +229,13 @@ func Build(ctx context.Context, open PoolOpener, clk clock.Clock, ext External) 
 
 	mrvMod := mrv.New(unit, clk, mrv.Deps{Scope: pty.ScopeResolver(), Consent: pty.ConsentChecker(), Store: store, Params: md.Params()})
 
-	// pf/cropcycle (W3.3: chỉ còn van thu gom MKG ↔ HTX).
-	cc := cropcycle.New(unit, clk, cropcycle.Deps{Scope: pty.ScopeResolver(), Plots: coop.Plots()})
+	// pf/cropcycle (hệ MKG): lịch sử van thu gom chỉ đọc — van đóng từ #330, đường duy nhất là sổ song phương ở lõi.
+	cc := cropcycle.New(unit, clk, cropcycle.Deps{Scope: pty.ScopeResolver()})
 	pty.UseSeasonActivity(SeasonActivity{Seasons: coop.Seasons()}) // HTX US-HTXSTATUS-01 AC-1: vụ chưa xong / nhật ký chờ duyệt
 	// ADR-0020 (RB-2, Q-MKG-12): MKG là tenant riêng — bề mặt đối tác /v1/partner/* kiểm cấp quyền
 	// chia sẻ của pf/party; consumer van MKG ghi vào tenant bên cấp đã cấp valve_* cho tenant phong bì.
 	g.UseSharing(pty.ValveGrants())
 	coop.UseSharing(pty.PartnerAccess())
-	cc.UseSharing(pty.PartnerAccess(), pty.ValveGrants())
 	mrvMod.UseValveGrants(pty.ValveGrants())
 
 	cntsCatalogs := extension.NewCNTSCatalogs(md.EffectiveCatalogs(), clk)
@@ -466,7 +457,7 @@ func Build(ctx context.Context, open PoolOpener, clk clock.Clock, ext External) 
 	meter := metering.New(unit, clk, metering.Deps{Params: md.Params(), Mode: mode})
 
 	// pf/apiclient (G5, ADR-0022): Admin API quản trị khách hàng Public API; pepper khóa từ trình quản lý
-	// bí mật (không đặt → phát hành khóa trả 503). Worker xuất đọc collection_volume qua pf/cropcycle
+	// bí mật (không đặt → phát hành khóa trả 503). Worker xuất đọc collection_volume của chính pf/apiclient
 	// (cùng luật k-ẩn danh với đọc trực tuyến); pf/metering tra gói hạn mức qua pf/apiclient.
 	peppers, err := apiclient.PeppersFromEnv()
 	if err != nil {
@@ -482,7 +473,18 @@ func Build(ctx context.Context, open PoolOpener, clk clock.Clock, ext External) 
 		return Modules{}, pools, err
 	}
 	apic := apiclient.New(unit, clk, apiclient.Deps{Peppers: peppers, OperatorTenant: opTenant, Store: store, Sandbox: sandbox})
-	apic.UseCollectionSource(cc.CollectionVolumeSource())
+	// NDC-MKG-VALVE-BILATERAL (#330, D-01, D-30): sổ song phương MKG ↔ HTX ở lõi (pf/apiclient). collection_volume tính
+	// từ bảng kê số cuộn của sổ + dữ kiện thửa/vụ do hệ HTX cài + đơn vị hành chính.
+	apic.UseCollectionFacts(coop.CollectionFacts(), md.AdminUnits())
+	apic.UseCollectionSource(apic.CollectionVolumeSource())
+	// W5.6 (ADR-0034, C-12): phía HTX của luồng song phương (/v1/bilateral/*) trên cổng lõi BilateralHTX — hợp đồng còn
+	// proposed: chỉ bật ngoài production với AG_BILATERAL_ALLOW_PROPOSED=1; production từ chối khởi động nếu đặt.
+	if os.Getenv(cooperative.EnvBilateralAllowProposed) == "1" {
+		if residency.Production(os.Getenv) {
+			return Modules{}, pools, cooperative.ErrBilateralProposedInProduction
+		}
+		coop.UseBilateral(apic.BilateralHTX(), false, true)
+	}
 	// W5.7 (ADR-0033 §4): đăng ký webhook mỏng — khóa chủ dẫn xuất bí mật (AG_WEBHOOK_KEY_V<n>, không đặt → 503) và
 	// chính sách đích chặn SSRF (AG_WEBHOOK_ALLOW_HOSTS; AG_WEBHOOK_ALLOW_CIDRS bị cấm ở production).
 	whKeys, err := apiclient.WebhookKeysFromEnv()
@@ -496,8 +498,6 @@ func Build(ctx context.Context, open PoolOpener, clk clock.Clock, ext External) 
 	apic.UseWebhooks(whKeys, whGuard)
 	meter.UsePlans(apic.Plans())
 
-	// G5 (ADR-0022): nguồn sản phẩm collection_volume cần dữ kiện thửa (pf/cooperative) + đơn vị hành chính.
-	cc.UseCollectionVolume(coop.Plots(), coop.Seasons(), md.AdminUnits())
 	// G5 (ADR-0024): mọi đường xuất phía nền tảng qua MỘT điểm kiểm soát — pf/metering (ext.Egress ghi đè cho kiểm thử).
 	egress := ext.Egress
 	if egress == nil {
@@ -506,7 +506,6 @@ func Build(ctx context.Context, open PoolOpener, clk clock.Clock, ext External) 
 	rep.UseEgress(egress, mode)
 	mrvMod.UseEgress(egress, mode, slog.Default())
 	g.UseEgress(egress, mode, slog.Default())
-	cc.UseEgress(egress, mode, slog.Default())
 	coop.UseEgress(egress, mode, slog.Default())
 	pty.UseEgress(egress, mode, slog.Default())
 	kn.UseEgress(egress, mode, slog.Default()) // A5: xuất lịch công tác — nội bộ, observe

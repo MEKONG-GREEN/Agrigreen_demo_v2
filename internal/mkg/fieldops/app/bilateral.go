@@ -1,7 +1,7 @@
 package app
 
-// Luồng song phương phía MKG (W5.6 — ADR-0034, ADR-0033 §3; Đề xuất, bật production chờ C-12). Job
-// fieldops_bilateral (SyncBilateral) chạy SONG SONG với van valve_collection (giữ tới W5.10):
+// Luồng song phương phía MKG (W5.6 — ADR-0034, ADR-0033 §3; Đề xuất, bật production chờ C-12). Từ #330 là đường DUY
+// NHẤT giữa MKG và HTX (nền tảng thôi nhận van collection_*); job fieldops_bilateral (SyncBilateral):
 //
 //  1. Chiếu: mỗi bản ghi van đã xuất (sổ valve_export) → hàng gửi bilateral_send theo hợp đồng song phương
 //     (collection_schedule giữ nguyên; htx_collection_statement → roll_count_statement, schedule_ref = lệnh gom), kiểm
@@ -10,8 +10,9 @@ package app
 //     lỗi tạm thì lượt sau gửi lại đúng lô (cổng trả lại cùng lô). Kết quả từng bản ghi qua GET /v1/batches/{id}:
 //     accepted | rejected (mã problem). Từ chối integration.pair_missing (HTX chưa lập cặp) xếp lại sau 1 giờ.
 //  3. Nhận: kéo feed của cặp GET /v1/feeds/bilateral?pair=<htx_ref> cho mọi HTX đã gửi — bản sao gồm cả bản ghi MKG
-//     đã gửi lẫn xác nhận / phản đối của HTX (thay GET /v1/partner/htx-collection/responses sau W5.10); 403
-//     integration.pair_missing → cặp chấm dứt (giữ bản sao); 410 → đọc lại từ đầu.
+//     đã gửi lẫn xác nhận / phản đối của HTX; phản hồi của HTX áp vào đối soát chiều mua cùng giao dịch (app/htxfeed.go —
+//     đường đọc DUY NHẤT từ #330, thay GET /v1/partner/htx-collection/responses); 403 integration.pair_missing → cặp chấm
+//     dứt (giữ bản sao); 410 → đọc lại từ đầu.
 //
 // CompareBilateral đối soát tổng kiểm theo ngày (bilateral_day.v1, R-INT-10): công thức chung
 // contracts/integration.BilateralDayDigest trên bản sao feed (ngày = recorded_at của sổ song phương) so với
@@ -51,6 +52,7 @@ type BilateralSync struct {
 	Batches                   int // lô đã gửi (mới + gửi lại)
 	Accepted, Rejected        int // kết quả đã nhận ở lượt này
 	Pairs, Items, Terminated  int // cặp đã kéo, mục feed đã áp, cặp chấm dứt
+	Confirmations             int // phản hồi của HTX (htx_roll_confirmation) đã ghi thành htx_confirmation
 	Pending, Submitted        int // còn chờ sau lượt
 }
 
@@ -400,10 +402,22 @@ func (s *Service) pullPair(ctx context.Context, tid, htx uuid.UUID, r *Bilateral
 			at := p.AsOf
 			st.AsOf = &at
 		}
+		applied := 0
 		if err := s.btx(ctx, tid, func(tx pgx.Tx) error {
+			applied = 0
 			for _, x := range recs {
 				if err := store.InsertPairFeedRecord(ctx, tx, tid, x); err != nil {
 					return err
+				}
+				if x.Contract != port.ContractHTXRollConfirmation {
+					continue
+				}
+				ok, err := applyConfirmation(ctx, tx, tid, x.Record)
+				if err != nil {
+					return fmt.Errorf("áp phản hồi HTX seq %d: %w", x.Seq, err)
+				}
+				if ok {
+					applied++
 				}
 			}
 			return store.PutPairFeedState(ctx, tx, tid, st)
@@ -411,6 +425,7 @@ func (s *Service) pullPair(ctx context.Context, tid, htx uuid.UUID, r *Bilateral
 			return err
 		}
 		r.Items += len(recs)
+		r.Confirmations += applied
 		if !p.HasMore {
 			return nil
 		}

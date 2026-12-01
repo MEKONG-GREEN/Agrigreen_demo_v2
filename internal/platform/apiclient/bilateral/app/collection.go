@@ -1,27 +1,28 @@
 package app
 
-// Sản phẩm dữ liệu collection_volume v1 cho bên thứ ba (G5, ADR-0022; g5-conventions §6;
-// proto SUB-DATA — nhà máy/bên mua rơm).
+// Sản phẩm dữ liệu collection_volume v1 cho bên thứ ba (G5, ADR-0022; g5-conventions §6; proto SUB-DATA — nhà máy/bên
+// mua rơm), tính ở LÕI từ sổ song phương (NDC-MKG-VALVE-BILATERAL #330, báo cáo #324 D-01; trước đó pf/cropcycle tính từ
+// van htx_collection_statement).
 //
-// pf/apiclient (cmd/api-public) đã kiểm cấp quyền dp_collection_volume và đọc k từ
-// publicdata.k_min TRƯỚC khi gọi. Ở đây, trên tenant bên cấp (pool vai cropcycle_app,
-// tenant.WithTenantTx — R-05, không BYPASSRLS):
-//   - nguồn: bảng kê thu gom HTX nhận qua van htx_collection_statement (bảng chiếu = revision cao
-//     nhất) + vụ (pf/cooperative Seasons.Codes — W3.3, vụ ở pf_coop);
-//   - thửa → xã, nông hộ, diện tích: pf/cooperative (cooperativeport.Plots.Facts — chủ quan hệ thửa ↔ nông hộ; W3.2 đọc qua pf/geo);
-//     xã → tỉnh: pf/masterdata (AdminUnits);
-//   - ô (tỉnh × xã × vụ × tháng giờ VN), ẩn theo domain.KAnonRule (ẩn sơ cấp < k + ẩn bổ sung, tính
-//     trên TOÀN BỘ dữ liệu bên cấp rồi mới lọc) — ô bị ẩn không bao giờ trả, chỉ đếm Suppressed;
+// pf/apiclient (cmd/api-public, cổng tích hợp) đã kiểm cấp quyền dp_collection_volume và đọc k từ publicdata.k_min
+// TRƯỚC khi gọi. Ở đây, trên tenant bên cấp (vai r_apiclient, tenant.WithTenantTx — R-05, không BYPASSRLS):
+//   - nguồn: bảng kê số cuộn roll_count_statement bản hiện hành (revision cao nhất) của sổ song phương, đọc qua nhánh
+//     tổng hợp của chính sách hai bên (store.VolumeRows) — dòng không bao giờ ra ngoài, chỉ vào ô k-ẩn danh;
+//   - thửa → xã, nông hộ, diện tích và mã vụ: hệ HTX qua cổng lõi apiclientport.CollectionFacts; xã → tỉnh: pf/masterdata
+//     (AdminUnits);
+//   - ô (tỉnh × xã × vụ × tháng giờ VN), ẩn theo domain.KAnonRule (ẩn sơ cấp < k + ẩn bổ sung, tính trên TOÀN BỘ dữ liệu
+//     bên cấp rồi mới lọc) — ô bị ẩn không bao giờ trả, chỉ đếm Suppressed;
 //   - chỉ điền trường của DTO CollectionVolumeV1: không thửa, nông hộ, HTX, khối lượng cân, giá.
 //
-// Bảng kê bị bỏ khỏi mọi ô (không đếm vào Suppressed): chưa gắn vụ / vụ không có ở pf/cooperative;
-// thửa không có ở pf/cooperative; xã không tra được tỉnh hoặc mã sai dạng hợp đồng.
+// Bảng kê bị bỏ khỏi mọi ô (không đếm vào Suppressed): chưa gắn vụ / vụ không có ở hệ HTX; thửa không có ở hệ HTX; xã
+// không tra được tỉnh hoặc mã sai dạng hợp đồng.
 
 import (
 	"context"
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"net/http"
 	"regexp"
 	"slices"
 	"strings"
@@ -31,15 +32,33 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/shopspring/decimal"
 
+	"github.com/MEKONG-GREEN/Agrigreen_demo_v2/internal/platform/apiclient/bilateral/domain"
+	"github.com/MEKONG-GREEN/Agrigreen_demo_v2/internal/platform/apiclient/bilateral/store"
 	apiclientport "github.com/MEKONG-GREEN/Agrigreen_demo_v2/internal/platform/apiclient/port"
-	"github.com/MEKONG-GREEN/Agrigreen_demo_v2/internal/platform/cropcycle/domain"
-	"github.com/MEKONG-GREEN/Agrigreen_demo_v2/internal/platform/cropcycle/store"
 	partyport "github.com/MEKONG-GREEN/Agrigreen_demo_v2/internal/platform/party/port"
+	"github.com/MEKONG-GREEN/Agrigreen_demo_v2/internal/shared/clock"
 	"github.com/MEKONG-GREEN/Agrigreen_demo_v2/internal/shared/problem"
 	"github.com/MEKONG-GREEN/Agrigreen_demo_v2/internal/shared/tenant"
 )
 
-var _ apiclientport.CollectionVolumeSource = (*Service)(nil)
+// ErrCollectionDependency: nguồn dữ kiện của tổng hợp (hệ HTX, pf/masterdata) chưa nối hoặc lỗi.
+var ErrCollectionDependency = problem.New(http.StatusServiceUnavailable, "apiclient.collection_source_unavailable",
+	"Nguồn dữ kiện của sản phẩm thu gom chưa sẵn sàng")
+
+// Collection cài đặt apiclientport.CollectionVolumeSource và apiclientport.AggregateSource trên sổ song phương.
+type Collection struct {
+	DB    tenant.Beginner // đã bọc vai r_apiclient
+	Clock clock.Clock
+	Facts apiclientport.CollectionFacts // hệ HTX: dữ kiện thửa và vụ
+	Units partyport.AdminUnits          // pf/masterdata: xã → tỉnh
+}
+
+var (
+	_ apiclientport.CollectionVolumeSource = (*Collection)(nil)
+	_ apiclientport.AggregateSource        = (*Collection)(nil)
+)
+
+func (s *Collection) now() time.Time { return s.Clock.Now().UTC() }
 
 // Giới hạn trang của collection_volume.
 const (
@@ -82,12 +101,12 @@ func validateVolumeQuery(q apiclientport.CollectionQuery) error {
 }
 
 // CollectionCells cài đặt apiclientport.CollectionVolumeSource.
-func (s *Service) CollectionCells(ctx context.Context, q apiclientport.CollectionQuery) (apiclientport.CollectionPage, error) {
+func (s *Collection) CollectionCells(ctx context.Context, q apiclientport.CollectionQuery) (apiclientport.CollectionPage, error) {
 	if err := validateVolumeQuery(q); err != nil {
 		return apiclientport.CollectionPage{}, err
 	}
-	if s.PlotFacts == nil || s.Seasons == nil || s.Units == nil {
-		return apiclientport.CollectionPage{}, ErrDependency.WithDetail("chưa nối pf/cooperative Plots/Seasons hoặc pf/masterdata AdminUnits")
+	if s.Facts == nil || s.Units == nil || s.DB == nil {
+		return apiclientport.CollectionPage{}, ErrCollectionDependency.WithDetail("chưa nối dữ kiện HTX hoặc pf/masterdata AdminUnits")
 	}
 	after := ""
 	if q.After != "" {
@@ -153,11 +172,11 @@ func (s *Service) CollectionCells(ctx context.Context, q apiclientport.Collectio
 // volumeAggs gộp bảng kê hiện hành tới asOf của tenant thành ô (tỉnh × xã × vụ × tháng) CHƯA ẩn, kèm tập nông hộ
 // phân biệt và diện tích thửa; keys đã sắp. Dùng chung cho sản phẩm collection_volume (ẩn theo KAnonRule ở đây)
 // và nguồn ô thô của feed collection_volume_by_commune (ẩn ở pf/apiclient — ADR-0035).
-func (s *Service) volumeAggs(ctx context.Context, dataTenant uuid.UUID, asOf time.Time) ([]string, map[string]*volumeAgg, error) {
+func (s *Collection) volumeAggs(ctx context.Context, dataTenant uuid.UUID, asOf time.Time) ([]string, map[string]*volumeAgg, error) {
 	var rows []store.VolumeRow
-	if err := s.inTx(ctx, dataTenant, func(tx pgx.Tx) error {
+	if err := tenant.WithTenantTx(ctx, s.DB, dataTenant, func(tx pgx.Tx) error {
 		var e error
-		rows, e = store.VolumeRows(ctx, tx, asOf)
+		rows, e = store.VolumeRows(ctx, tx, dataTenant, asOf)
 		return e
 	}); err != nil {
 		return nil, nil, err
@@ -173,14 +192,14 @@ func (s *Service) volumeAggs(ctx context.Context, dataTenant uuid.UUID, asOf tim
 	}
 	slices.SortFunc(refs, func(a, b uuid.UUID) int { return strings.Compare(a.String(), b.String()) })
 	refs = slices.Compact(refs)
-	plots, err := s.PlotFacts.Facts(tctx, refs)
+	plots, err := s.Facts.PlotFacts(tctx, refs)
 	if err != nil {
-		return nil, nil, ErrDependency.WithDetail("không đọc được thửa (pf/cooperative)").WithCause(err)
+		return nil, nil, ErrCollectionDependency.WithDetail("không đọc được thửa (hệ HTX)").WithCause(err)
 	}
 	slices.SortFunc(seasonRefs, func(a, b uuid.UUID) int { return strings.Compare(a.String(), b.String()) })
-	seasons, err := s.Seasons.Codes(tctx, slices.Compact(seasonRefs))
+	seasons, err := s.Facts.SeasonCodes(tctx, slices.Compact(seasonRefs))
 	if err != nil {
-		return nil, nil, ErrDependency.WithDetail("không đọc được vụ (pf/cooperative)").WithCause(err)
+		return nil, nil, ErrCollectionDependency.WithDetail("không đọc được vụ (hệ HTX)").WithCause(err)
 	}
 	at := asOf
 	if at.IsZero() {
@@ -254,7 +273,7 @@ func provinceOf(ctx context.Context, units partyport.AdminUnits, commune string,
 				break
 			}
 			if err != nil {
-				return "", ErrDependency.WithDetail("không đọc được đơn vị hành chính (pf/masterdata)").WithCause(err)
+				return "", ErrCollectionDependency.WithDetail("không đọc được đơn vị hành chính (pf/masterdata)").WithCause(err)
 			}
 			if u.Level == partyport.LevelProvince {
 				return u.Code, nil

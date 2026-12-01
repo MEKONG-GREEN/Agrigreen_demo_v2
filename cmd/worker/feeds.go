@@ -11,7 +11,6 @@ import (
 	"github.com/MEKONG-GREEN/Agrigreen_demo_v2/internal/platform/apiclient"
 	apiclientport "github.com/MEKONG-GREEN/Agrigreen_demo_v2/internal/platform/apiclient/port"
 	"github.com/MEKONG-GREEN/Agrigreen_demo_v2/internal/platform/cooperative"
-	"github.com/MEKONG-GREEN/Agrigreen_demo_v2/internal/platform/cropcycle"
 	"github.com/MEKONG-GREEN/Agrigreen_demo_v2/internal/platform/masterdata"
 	mdport "github.com/MEKONG-GREEN/Agrigreen_demo_v2/internal/platform/masterdata/port"
 	"github.com/MEKONG-GREEN/Agrigreen_demo_v2/internal/platform/party"
@@ -23,8 +22,8 @@ import (
 
 // apiclientFeedJobs dựng job feed của cổng tích hợp (W5.3, ADR-0033 §2, ADR-0035): dựng tập dữ liệu
 // (apiclientport.JobFeedBuild) và dọn feed quá 30 ngày (apiclientport.JobFeedRetention). Một pool app_worker nối thẳng
-// cụm pf; mỗi module chạy dưới vai nhóm của nó (pf/apiclient r_apiclient; nguồn ô thô pf/cropcycle + dữ kiện thửa
-// và vụ pf/cooperative + đơn vị hành chính và k ở pf/masterdata). Ảnh chụp ghi kho đối tượng (AG_S3_* hoặc
+// cụm pf; mỗi module chạy dưới vai nhóm của nó (pf/apiclient r_apiclient — nguồn ô thô từ sổ song phương; dữ kiện
+// thửa và vụ pf/cooperative + đơn vị hành chính và k ở pf/masterdata). Ảnh chụp ghi kho đối tượng (AG_S3_* hoặc
 // AG_OBJSTORE_DIR; không cấu hình → phiên bản không có ảnh chụp, cảnh báo). Tenant đóng góp: AG_INTEGRATION_CONTRIBUTORS.
 func apiclientFeedJobs(ctx context.Context, direct string, closeFn *func(), log *slog.Logger) ([]schedule.Job, error) {
 	op, err := apiclient.OperatorTenantFromEnv()
@@ -53,11 +52,11 @@ func apiclientFeedJobs(ctx context.Context, direct string, closeFn *func(), log 
 	}
 	clk := clock.System{}
 	md := masterdata.New(pool, clk, masterdata.Deps{Params: []mdport.ParamRegistration{extension.MasterdataParams()}, Catalogs: []mdport.CatalogRegistration{extension.MasterdataCatalogs()}})
-	cc := cropcycle.New(pool, clk, cropcycle.Deps{})
 	coop := cooperative.New(pool, clk, cooperative.Deps{}) // W3.3: dữ kiện thửa và vụ ở pf_coop (r_cooperative)
-	cc.UseCollectionVolume(coop.Plots(), coop.Seasons(), md.AdminUnits())
 	mod := apiclient.New(pool, clk, apiclient.Deps{OperatorTenant: op, Store: store, Log: log})
-	mod.UseFeedSources(cc.AggregateSource(), contrib, md.Params())
+	// #330 (D-01): nguồn ô thô tính ở lõi từ sổ song phương + dữ kiện thửa/vụ do hệ HTX cài.
+	mod.UseCollectionFacts(coop.CollectionFacts(), md.AdminUnits())
+	mod.UseFeedSources(mod.AggregateSource(), contrib, md.Params())
 	// W5.5: feed lớp partner theo bên cấp — danh bạ HTX (pf/party, bộ điều hợp không vault, vị trí hồ sơ từ
 	// pf/cooperative) và thửa (pf/cooperative, W3.3); bên cấp từ cấp quyền đang hiệu lực của bên nhận có đăng ký feed.
 	gl := grantlookup.New(pool, clk)
@@ -66,8 +65,8 @@ func apiclientFeedJobs(ctx context.Context, direct string, closeFn *func(), log 
 		apiclientport.FeedCooperativeDirectory: gl,
 		apiclientport.FeedPlotDirectory:        coop.PartnerFeedSource(),
 	}, gl)
-	// W5.6 (ADR-0034): feed của cặp song phương — chép bản ghi mới của sổ song phương pf_coop (pf/cooperative) theo seq.
-	mod.UseBilateral(coop.BilateralLedger())
+	// W5.6 (ADR-0034): feed của cặp song phương — chép bản ghi mới của sổ song phương ở lõi (pf/apiclient, #330) theo seq.
+	mod.UseBilateral(mod.BilateralLedger())
 	// W11.81 (BRD Báo giá FN-TI-02.07): bảng giá ngày ĐÃ DUYỆT (pf/price, r_price) cho feed price_board_daily — chỉ khi
 	// có đơn vị công bố (AG_INTEGRATION_PRICE_PUBLISHERS); thay API công khai của prototype.
 	pubs, err := apiclient.PricePublishersFromEnv()

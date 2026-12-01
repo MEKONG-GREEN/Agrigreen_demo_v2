@@ -73,8 +73,6 @@ type Service struct {
 	ConfiguredKgPerRoll *decimal.Decimal
 	// CursorKey: khóa HMAC của con trỏ pull.
 	CursorKey []byte
-	// Feed: luồng phản hồi của HTX trên nền tảng (G3-2); nil = không kéo.
-	Feed port.HTXResponseFeed
 	// Harvest: ngày gặt theo vụ của thửa (bề mặt partner của nền tảng, FM-01/02); nil = chưa
 	// nối → mọi kiểm ngày gặt gắn cờ unavailable (vẫn cho ghi, không bao giờ im lặng).
 	Harvest port.HarvestCalendar
@@ -88,9 +86,7 @@ type Service struct {
 	Bilateral port.BilateralGateway
 
 	feeds   feedRepo // nil = bảng feed của cụm mkg (kiểm thử đơn vị thay bản giả)
-	feed    feedState
 	replica directoryReplica // nil = bảng bản sao của cụm mkg (kiểm thử đơn vị thay bản giả)
-	metrics feedMetrics
 }
 
 var _ port.RollTotals = (*Service)(nil)

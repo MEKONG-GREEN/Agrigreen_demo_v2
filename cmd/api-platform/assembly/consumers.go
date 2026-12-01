@@ -7,8 +7,6 @@ import (
 	apiclientport "github.com/MEKONG-GREEN/Agrigreen_demo_v2/internal/platform/apiclient/port"
 	"github.com/MEKONG-GREEN/Agrigreen_demo_v2/internal/platform/cooperative"
 	coopport "github.com/MEKONG-GREEN/Agrigreen_demo_v2/internal/platform/cooperative/port"
-	"github.com/MEKONG-GREEN/Agrigreen_demo_v2/internal/platform/cropcycle"
-	ccport "github.com/MEKONG-GREEN/Agrigreen_demo_v2/internal/platform/cropcycle/port"
 	"github.com/MEKONG-GREEN/Agrigreen_demo_v2/internal/platform/geo"
 	geoport "github.com/MEKONG-GREEN/Agrigreen_demo_v2/internal/platform/geo/port"
 	"github.com/MEKONG-GREEN/Agrigreen_demo_v2/internal/platform/mechanization"
@@ -37,8 +35,6 @@ type Consumer struct {
 // Consumers là các consumer G2 đợt 2 cần port của nhiều module (liệt kê không cần DB):
 //   - pf.mechanization.area_sync: diện tích vụ App HTX → CGH (CGH FN-07, QT-03);
 //   - pf.geo.hub_valve: van công bố MKG hub_facility / hub_capacity → mô hình đọc hub;
-//   - pf.cropcycle.htx_collection_valve (G3-2): van MKG collection_schedule / htx_collection_statement
-//     → sổ nhận + bảng chiếu cho quản lý HTX (kiểm hợp đồng van lúc chạy);
 //   - pf.cropcycle.gps_log: log GPS sau commit (HTX US-GPS-03; vụ, nhật ký, sản lượng, yêu cầu hỗ trợ — #313);
 //   - pf.simulation.snapshot: ảnh chụp đầu vào qua SupplySource + WaterwayRouter;
 //   - pf.mrv.farm_log_link, pf.mrv.collection_evidence (G3): liên kết nhật ký HTX / van
@@ -50,8 +46,6 @@ var Consumers = []Consumer{
 		Handler: func(m Modules) inbox.Handler { return m.Mechanization.AreaSyncHandler() }},
 	{Name: geoport.HubValveConsumer, Module: geo.DBModule, Events: []string{geoport.EventMKGHubFacilityPublished, geoport.EventMKGHubCapacityPublished},
 		Handler: func(m Modules) inbox.Handler { return m.Geo.HubValveHandler() }},
-	{Name: ccport.CollectionValveConsumer, Module: cropcycle.DBModule, Events: ccport.CollectionValveEvents,
-		Handler: func(m Modules) inbox.Handler { return m.CropCycle.CollectionValveHandler() }},
 	{Name: coopport.GpsLogConsumer, Module: cooperative.DBModule, Events: coopport.GpsLogEvents,
 		Handler: func(m Modules) inbox.Handler { return m.Cooperative.GpsLogHandler() }},
 	// W11.43: quy tắc liên biểu + cảnh báo CNTS sau commit (bài nộp kn_cnts, ổ dịch mới).

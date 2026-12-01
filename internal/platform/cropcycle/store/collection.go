@@ -2,65 +2,12 @@ package store
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
-	"strconv"
 	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
-
-	"github.com/MEKONG-GREEN/Agrigreen_demo_v2/internal/platform/cropcycle/domain"
-	"github.com/MEKONG-GREEN/Agrigreen_demo_v2/internal/shared/ledger"
 )
-
-// ---------------------------------------------------------------------------
-// Sổ nhận van (collection_valve_receipt)
-// ---------------------------------------------------------------------------
-
-// ValveReceipt là một dòng sổ nhận van collection_schedule / htx_collection_statement.
-type ValveReceipt struct {
-	ID             uuid.UUID
-	TenantID       uuid.UUID
-	Seq            int64
-	Contract       string
-	SubjectRef     uuid.UUID
-	Revision       int
-	CooperativeRef uuid.UUID
-	SourceEventID  uuid.UUID
-	SourceTenantID uuid.UUID
-	Payload        json.RawMessage
-	BecameCurrent  bool
-	EventTime      time.Time
-	RecordedAt     time.Time
-	ActorRef       uuid.UUID
-	IdemKey        string
-}
-
-// ReceiptIdemKey là khóa chống trùng của sổ nhận: (hợp đồng, ref, revision).
-func ReceiptIdemKey(contract string, ref uuid.UUID, revision int) string {
-	return "valve:" + contract + ":" + ref.String() + ":" + strconv.Itoa(revision)
-}
-
-// ReceiptExists cho biết (hợp đồng, ref, revision) đã được nhận.
-func ReceiptExists(ctx context.Context, tx pgx.Tx, key string) (bool, error) {
-	var ok bool
-	err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM pf_cropcycle.collection_valve_receipt WHERE idem_key = $1::text)`, key).Scan(&ok)
-	return ok, err
-}
-
-// InsertReceipt ghi sổ nhận; DB tính seq và băm.
-func InsertReceipt(ctx context.Context, tx pgx.Tx, r *ValveReceipt) error {
-	return tx.QueryRow(ctx, `INSERT INTO pf_cropcycle.collection_valve_receipt
-	    (id, tenant_id, stream_key, contract, subject_ref, revision, cooperative_ref, source_event_id, source_tenant_id, payload,
-	     became_current, event_time, actor_ref, idem_key, rule_version)
-	  VALUES ($1::uuid, $2::uuid, $3::text, $4::text, $5::uuid, $6::int, $7::uuid, $8::uuid, $9::uuid, $10::jsonb,
-	     $11::boolean, $12::timestamptz, $13::uuid, $14::text, $15::text)
-	  RETURNING seq, recorded_at`,
-		r.ID, r.TenantID, "valve:"+r.Contract+":"+r.SubjectRef.String(), r.Contract, r.SubjectRef, r.Revision, r.CooperativeRef,
-		r.SourceEventID, r.SourceTenantID, string(r.Payload), r.BecameCurrent, r.EventTime.UTC(), r.ActorRef, r.IdemKey,
-		domain.RuleCollectionValve).Scan(&r.Seq, &r.RecordedAt)
-}
 
 // ---------------------------------------------------------------------------
 // Bảng chiếu lịch gom
@@ -91,41 +38,6 @@ func scanSchedule(row pgx.Row) (ScheduleView, error) {
 	err := row.Scan(&v.ScheduleRef, &v.CooperativeRef, &v.CommuneCode, &v.WindowFrom, &v.WindowTo, &v.Status, &v.Revision,
 		&v.ReceiptID, &v.SourceTenantID, &v.PublishedAt, &v.ReceivedAt, &v.SyncSeq, &v.UpdatedAt)
 	return v, err
-}
-
-// ScheduleByRef đọc lịch gom; lock = FOR UPDATE. nil nếu chưa có.
-func ScheduleByRef(ctx context.Context, tx pgx.Tx, ref uuid.UUID, lock bool) (*ScheduleView, error) {
-	q := "SELECT " + scheduleCols + " FROM pf_cropcycle.collection_schedule_view WHERE schedule_ref = $1::uuid"
-	if lock {
-		q += " FOR UPDATE"
-	}
-	v, err := scanSchedule(tx.QueryRow(ctx, q, ref))
-	if errors.Is(err, pgx.ErrNoRows) {
-		return nil, nil
-	}
-	if err != nil {
-		return nil, err
-	}
-	return &v, nil
-}
-
-// PutSchedule thêm hoặc thay lịch gom (sync_seq mới sau khóa tư vấn — thứ tự commit).
-func PutSchedule(ctx context.Context, tx pgx.Tx, tid uuid.UUID, v ScheduleView) error {
-	if err := lockSync(ctx, tx, "collection"); err != nil {
-		return err
-	}
-	_, err := tx.Exec(ctx, `INSERT INTO pf_cropcycle.collection_schedule_view
-	    (tenant_id, schedule_ref, cooperative_ref, commune_code, window_from, window_to, status, revision, receipt_id,
-	     source_tenant_id, published_at, received_at)
-	  VALUES ($1::uuid, $2::uuid, $3::uuid, $4::text, $5::date, $6::date, $7::text, $8::int, $9::uuid, $10::uuid, $11::timestamptz, $12::timestamptz)
-	  ON CONFLICT (tenant_id, schedule_ref) DO UPDATE SET
-	    cooperative_ref = EXCLUDED.cooperative_ref, commune_code = EXCLUDED.commune_code, window_from = EXCLUDED.window_from,
-	    window_to = EXCLUDED.window_to, status = EXCLUDED.status, revision = EXCLUDED.revision, receipt_id = EXCLUDED.receipt_id,
-	    source_tenant_id = EXCLUDED.source_tenant_id, published_at = EXCLUDED.published_at, received_at = EXCLUDED.received_at,
-	    sync_seq = nextval('pf_cropcycle.collection_sync_seq'), updated_at = now()`,
-		tid, v.ScheduleRef, v.CooperativeRef, v.CommuneCode, day(v.WindowFrom), day(v.WindowTo), v.Status, v.Revision, v.ReceiptID,
-		v.SourceTenantID, v.PublishedAt.UTC(), v.ReceivedAt.UTC())
-	return err
 }
 
 // CollectionFilter là phạm vi đọc lịch gom / bảng kê: Coop ≠ Nil = một HTX; Units ≠ nil
@@ -242,40 +154,6 @@ func StatementByRef(ctx context.Context, tx pgx.Tx, ref uuid.UUID, lock bool) (*
 	return &v, nil
 }
 
-// PutStatement thêm hoặc thay bảng kê (giữ nguyên phản hồi hiện hành — phản hồi cho
-// revision cũ vẫn hiển thị, bảng kê trở lại "chờ phản hồi" theo revision mới).
-func PutStatement(ctx context.Context, tx pgx.Tx, tid uuid.UUID, v StatementView) error {
-	if err := lockSync(ctx, tx, "collection"); err != nil {
-		return err
-	}
-	_, err := tx.Exec(ctx, `INSERT INTO pf_cropcycle.collection_statement_view
-	    (tenant_id, statement_ref, cooperative_ref, plot_ref, season_ref, collected_on, rolls, revision, receipt_id,
-	     source_tenant_id, published_at, received_at)
-	  VALUES ($1::uuid, $2::uuid, $3::uuid, $4::uuid, $5::uuid, $6::date, $7::int, $8::int, $9::uuid, $10::uuid, $11::timestamptz, $12::timestamptz)
-	  ON CONFLICT (tenant_id, statement_ref) DO UPDATE SET
-	    cooperative_ref = EXCLUDED.cooperative_ref, plot_ref = EXCLUDED.plot_ref, season_ref = EXCLUDED.season_ref,
-	    collected_on = EXCLUDED.collected_on, rolls = EXCLUDED.rolls, revision = EXCLUDED.revision, receipt_id = EXCLUDED.receipt_id,
-	    source_tenant_id = EXCLUDED.source_tenant_id, published_at = EXCLUDED.published_at, received_at = EXCLUDED.received_at,
-	    sync_seq = nextval('pf_cropcycle.collection_sync_seq'), updated_at = now()`,
-		tid, v.StatementRef, v.CooperativeRef, v.PlotRef, v.SeasonRef, day(v.CollectedOn), v.Rolls, v.Revision, v.ReceiptID,
-		v.SourceTenantID, v.PublishedAt.UTC(), v.ReceivedAt.UTC())
-	return err
-}
-
-// SetStatementResponse gắn phản hồi hiện hành vào bảng kê.
-func SetStatementResponse(ctx context.Context, tx pgx.Tx, r Response) error {
-	if err := lockSync(ctx, tx, "collection"); err != nil {
-		return err
-	}
-	_, err := tx.Exec(ctx, `UPDATE pf_cropcycle.collection_statement_view SET
-	    response_id = $2::uuid, response_revision = $3::int, response_outcome = $4::text, response_htx_rolls = $5::int,
-	    response_reason = $6::text, responded_at = $7::timestamptz,
-	    sync_seq = nextval('pf_cropcycle.collection_sync_seq'), updated_at = now()
-	  WHERE statement_ref = $1::uuid`,
-		r.StatementRef, r.ID, r.StatementRevision, r.Outcome, r.HTXRolls, r.Reason, r.EventTime.UTC())
-	return err
-}
-
 // Trạng thái lọc bảng kê.
 const (
 	StatementPending   = "pending"
@@ -355,24 +233,6 @@ type Response struct {
 	IdemKey           string
 }
 
-// InsertResponse ghi sổ phản hồi. feed_seq cấp SAU khóa tư vấn theo tenant tới hết giao
-// dịch: thứ tự commit = thứ tự feed_seq, con trỏ kéo của MKG không bỏ sót dòng.
-func InsertResponse(ctx context.Context, tx pgx.Tx, r *Response) error {
-	if _, err := tx.Exec(ctx, "SELECT pg_advisory_xact_lock(hashtextextended('pf_cropcycle.collection_response_feed:' || current_setting('app.tenant_id', true), 0))"); err != nil {
-		return err
-	}
-	return tx.QueryRow(ctx, `INSERT INTO pf_cropcycle.collection_response
-	    (id, tenant_id, stream_key, statement_ref, statement_revision, cooperative_ref, plot_ref, mkg_rolls, outcome, htx_rolls,
-	     reason, source_tenant_id, feed_seq, event_time, supersedes_id, correction_reason, actor_ref, device_id, idem_key, rule_version)
-	  VALUES ($1::uuid, $2::uuid, $3::text, $4::uuid, $5::int, $6::uuid, $7::uuid, $8::int, $9::text, $10::int,
-	     $11::text, $12::uuid, nextval('pf_cropcycle.collection_response_feed_seq'), $13::timestamptz, $14::uuid, $15::text, $16::uuid,
-	     $17::text, $18::text, $19::text)
-	  RETURNING seq, feed_seq, recorded_at`,
-		r.ID, r.TenantID, "statement:"+r.StatementRef.String(), r.StatementRef, r.StatementRevision, r.CooperativeRef, r.PlotRef,
-		r.MKGRolls, r.Outcome, r.HTXRolls, r.Reason, r.SourceTenantID, r.EventTime.UTC(), r.SupersedesID, r.CorrectionReason,
-		r.ActorRef, r.DeviceID, r.IdemKey, domain.RuleCollectionResponse).Scan(&r.Seq, &r.FeedSeq, &r.RecordedAt)
-}
-
 const responseCols = `id, tenant_id, seq, statement_ref, statement_revision, cooperative_ref, plot_ref, mkg_rolls, outcome, htx_rolls,
   reason, source_tenant_id, feed_seq, event_time, recorded_at, supersedes_id, correction_reason, actor_ref, device_id, idem_key`
 
@@ -401,37 +261,7 @@ func responses(ctx context.Context, tx pgx.Tx, q string, args ...any) ([]Respons
 	return out, rows.Err()
 }
 
-// ResponseByIdem tìm phản hồi theo khóa chống trùng.
-func ResponseByIdem(ctx context.Context, tx pgx.Tx, key string) (*Response, error) {
-	r, err := scanResponse(tx.QueryRow(ctx, "SELECT "+responseCols+" FROM pf_cropcycle.collection_response WHERE idem_key = $1::text"+ledger.NewestByIdem(""), key))
-	if errors.Is(err, pgx.ErrNoRows) {
-		return nil, nil
-	}
-	if err != nil {
-		return nil, err
-	}
-	return &r, nil
-}
-
-// ResponseByID tìm phản hồi theo id.
-func ResponseByID(ctx context.Context, tx pgx.Tx, id uuid.UUID) (*Response, error) {
-	r, err := scanResponse(tx.QueryRow(ctx, "SELECT "+responseCols+" FROM pf_cropcycle.collection_response WHERE id = $1::uuid", id))
-	if errors.Is(err, pgx.ErrNoRows) {
-		return nil, nil
-	}
-	if err != nil {
-		return nil, err
-	}
-	return &r, nil
-}
-
 // ResponsesOfStatement liệt kê phản hồi của một bảng kê theo thứ tự ghi.
 func ResponsesOfStatement(ctx context.Context, tx pgx.Tx, ref uuid.UUID) ([]Response, error) {
 	return responses(ctx, tx, "SELECT "+responseCols+" FROM pf_cropcycle.collection_response WHERE statement_ref = $1::uuid ORDER BY seq", ref)
-}
-
-// ResponseFeed trả phản hồi thuộc bảng kê do tenant source gửi, feed_seq > after, tăng dần.
-func ResponseFeed(ctx context.Context, tx pgx.Tx, source uuid.UUID, after int64, limit int) ([]Response, error) {
-	return responses(ctx, tx, "SELECT "+responseCols+` FROM pf_cropcycle.collection_response
-	    WHERE source_tenant_id = $1::uuid AND feed_seq > $2::bigint ORDER BY feed_seq LIMIT $3::int`, source, after, limit)
 }

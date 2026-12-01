@@ -4,8 +4,6 @@
 package handler
 
 import (
-	"encoding/json"
-	"net/http"
 	"strconv"
 	"strings"
 
@@ -14,7 +12,6 @@ import (
 
 	"github.com/MEKONG-GREEN/Agrigreen_demo_v2/internal/platform/cropcycle/app"
 	"github.com/MEKONG-GREEN/Agrigreen_demo_v2/internal/shared/httpx"
-	"github.com/MEKONG-GREEN/Agrigreen_demo_v2/internal/shared/idempotency"
 	"github.com/MEKONG-GREEN/Agrigreen_demo_v2/internal/shared/ids"
 	"github.com/MEKONG-GREEN/Agrigreen_demo_v2/internal/shared/problem"
 )
@@ -27,14 +24,6 @@ func (h Handler) RegisterApp(rg *gin.RouterGroup) { h.registerCollection(rg) }
 
 // RegisterAdmin: module không còn route Admin API (SOP, dựng lại bảng chiếu chuyển sang pf/cooperative).
 func (h Handler) RegisterAdmin(*gin.RouterGroup) {}
-
-func bindJSON(c *gin.Context, v any) bool {
-	if err := json.NewDecoder(c.Request.Body).Decode(v); err != nil {
-		httpx.Fail(c, problem.BadRequest.WithDetail("Thân request phải là JSON hợp lệ"))
-		return false
-	}
-	return true
-}
 
 func pathID(c *gin.Context, name string, notFound *problem.Problem) (uuid.UUID, bool) {
 	u, err := uuid.Parse(c.Param(name))
@@ -92,13 +81,3 @@ func next(n *uuid.UUID) *string {
 	s := n.String()
 	return &s
 }
-
-func created(c *gin.Context, replayed bool, body any) {
-	status := http.StatusCreated
-	if replayed {
-		status = http.StatusOK
-	}
-	c.JSON(status, body)
-}
-
-func idem(c *gin.Context) string { return idempotency.KeyFromContext(c.Request.Context()) }

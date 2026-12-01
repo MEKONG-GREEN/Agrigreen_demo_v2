@@ -139,19 +139,6 @@ func Jobs(mods Modules, tenantPool *pgxpool.Pool, selected string, log *slog.Log
 	if picked(hubport.JobDailyCapacity) {
 		out = append(out, mods.Hub.Jobs(hub.ActiveHubTenants(tenantPool), log)...)
 	}
-	if picked(foport.JobHTXResponses) {
-		// Nền tảng → MKG chỉ qua Application API công khai: kéo phản hồi của HTX cho tenant MKG
-		// AG_MKG_TENANT_ID (tenant của tài khoản dịch vụ agrigreen-mkg-sync). Thiếu → không có job.
-		tid, err := EnvUUID("AG_MKG_TENANT_ID")
-		if err != nil {
-			return nil, err
-		}
-		interval, err := EnvDuration("AG_FIELDOPS_HTX_POLL_INTERVAL")
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, mods.Fieldops.Jobs(tid, interval, log)...)
-	}
 	if picked(foport.JobHarvestDates) {
 		// FM-01/02: bảng đệm ngày gặt của lệnh gom đang mở, đọc bề mặt partner của nền tảng.
 		tid, err := EnvUUID("AG_MKG_TENANT_ID")
@@ -266,7 +253,7 @@ func EnvDuration(name string) (time.Duration, error) {
 
 // JobNames liệt kê tên job hợp lệ của api-internal.
 func JobNames() string {
-	return hubport.JobDailyCapacity + ", " + foport.JobHTXResponses + ", " + foport.JobHarvestDates + ", " + foport.JobDirectory + ", " + foport.JobDirectoryFeed + ", " +
+	return hubport.JobDailyCapacity + ", " + foport.JobHarvestDates + ", " + foport.JobDirectory + ", " + foport.JobDirectoryFeed + ", " +
 		engport.JobObservationFeed + ", " + foport.JobBilateral + ", " + logistics.JobAlerts + ", " + acctbridge.JobPushRetry
 }
 
@@ -280,8 +267,8 @@ func JobNames() string {
 //	    grantor của /v1/partner/*. Rỗng → nền tảng tự chọn khi chỉ có đúng một bên cấp.
 //	AG_FIELDOPS_KG_PER_ROLL   kg/cuộn cấu hình (bậc 3 của chuỗi dự phòng; tạm, chờ khách)
 //	AG_FIELDOPS_CURSOR_KEY    khóa HMAC con trỏ pull của app hiện trường (thiếu → ngẫu nhiên theo tiến trình)
-//	AG_MKG_TENANT_ID          tenant MKG của tài khoản dịch vụ (job fieldops_htx_responses kéo phản hồi HTX, G3-2)
-//	AG_FIELDOPS_HTX_POLL_INTERVAL chu kỳ kéo phản hồi HTX (Go duration, mặc định 5m)
+//	AG_MKG_TENANT_ID          tenant MKG (job ngày gặt, danh mục, luồng song phương). Phản hồi của HTX đọc qua feed của
+//	    cặp của job fieldops_bilateral (#330) — job fieldops_htx_responses kéo /v1/partner/htx-collection/responses đã gỡ.
 //	AG_FIELDOPS_HARVEST_POLL_INTERVAL chu kỳ làm mới ngày gặt (job fieldops_harvest_dates, mặc định 1h)
 //	    Ngày gặt đọc qua GET /v1/partner/season-harvest-dates (cùng tài khoản dịch vụ); thiếu cấu
 //	    hình → kiểm ngày gặt gắn cờ unavailable (vẫn cho ghi, FM-01).
@@ -309,7 +296,6 @@ func FieldopsOptionsFromEnv(clk clock.Clock) fieldops.Options {
 			GrantorTenant: strings.TrimSpace(os.Getenv("AG_PARTNER_GRANTOR_TENANT")),
 		}
 		o.Directory = fieldops.NewPlatformDirectory(cfg, clk)
-		o.Feed = fieldops.NewPlatformFeed(cfg, clk)
 		o.Harvest = fieldops.NewPlatformHarvestCalendar(cfg, clk)
 	}
 	if gw, key := strings.TrimSpace(os.Getenv("AG_INTEGRATION_GATEWAY_URL")), os.Getenv("AG_FIELDOPS_FEED_API_KEY"); gw != "" && key != "" {

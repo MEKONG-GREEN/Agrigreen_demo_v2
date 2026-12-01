@@ -3,7 +3,6 @@ package app
 import (
 	"context"
 	"encoding/json"
-	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -13,7 +12,6 @@ import (
 	"github.com/MEKONG-GREEN/Agrigreen_demo_v2/internal/platform/cropcycle/port"
 	"github.com/MEKONG-GREEN/Agrigreen_demo_v2/internal/platform/cropcycle/store"
 	syncport "github.com/MEKONG-GREEN/Agrigreen_demo_v2/internal/platform/sync/port"
-	"github.com/MEKONG-GREEN/Agrigreen_demo_v2/internal/shared/problem"
 )
 
 // ScheduleData là dữ liệu lịch gom (API và chiều xuống htx_collection_schedule).
@@ -144,36 +142,4 @@ func (src SyncSource) collectionChanges(ctx context.Context, a access, entity st
 		return nil, after, err
 	}
 	return out, last, nil
-}
-
-// CollectionResponsePayload là payload của entity htx_collection_response (op create) và
-// thân POST /v1/cropcycle/htx-collection/statements/{ref}/responses (statement_ref lấy từ đường dẫn).
-type CollectionResponsePayload struct {
-	StatementRef string `json:"statement_ref"`
-	Revision     int    `json:"revision"`
-	Outcome      string `json:"outcome"`
-	HTXRolls     *int   `json:"htx_rolls"`
-	Reason       string `json:"reason"`
-}
-
-// collectionResponse nhận phản hồi gửi ngoại tuyến từ App HTX.
-func (snk SyncSink) collectionResponse(ctx context.Context, rec syncport.Record, device *string) (bool, error) {
-	if rec.Op != syncport.OpCreate {
-		return false, problem.Validation.WithField("op", "htx_collection_response chỉ nhận op = create")
-	}
-	var pl CollectionResponsePayload
-	if err := json.Unmarshal(rec.Payload, &pl); err != nil {
-		return false, problem.Validation.WithField("payload", "phải là JSON hợp lệ")
-	}
-	ref, err := uuid.Parse(strings.TrimSpace(pl.StatementRef))
-	if err != nil {
-		return false, problem.Validation.WithField("statement_ref", "phải là UUID")
-	}
-	id, at := rec.ID, rec.EventTime
-	res, err := snk.Svc.RespondToStatement(ctx, RespondInput{StatementRef: ref, Revision: pl.Revision, Outcome: pl.Outcome,
-		HTXRolls: pl.HTXRolls, Reason: pl.Reason, ID: &id, EventTime: &at, DeviceID: device, IdemKey: rec.IdemKey})
-	if err != nil {
-		return false, err
-	}
-	return res.Replayed, nil
 }

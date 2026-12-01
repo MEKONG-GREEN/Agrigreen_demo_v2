@@ -47,8 +47,6 @@ type Options struct {
 	KgPerRoll *decimal.Decimal
 	// CursorKey: khóa HMAC con trỏ pull; rỗng → khóa ngẫu nhiên theo tiến trình.
 	CursorKey []byte
-	// Feed: luồng phản hồi của HTX trên nền tảng (G3-2); nil → job kéo phản hồi không làm gì.
-	Feed port.HTXResponseFeed
 	// Harvest: ngày gặt theo vụ của thửa (bề mặt partner, FM-01/02); nil → mọi kiểm ngày gặt
 	// gắn cờ unavailable (vẫn cho ghi) và không có job làm mới bảng đệm.
 	Harvest port.HarvestCalendar
@@ -77,31 +75,8 @@ func New(db tenant.Beginner, clk clock.Clock, o Options) *Module {
 	}
 	return &Module{svc: &app.Service{DB: db, Clock: clk, Directory: o.Directory, DirectoryUnconfigured: unconfigured,
 		DirectoryMaxAge: o.DirectoryMaxAge, DirectoryLookupBudget: o.DirectoryLookupBudget, Weighed: o.Weighed,
-		ConfiguredKgPerRoll: o.KgPerRoll, CursorKey: o.CursorKey, Feed: o.Feed, Harvest: o.Harvest,
+		ConfiguredKgPerRoll: o.KgPerRoll, CursorKey: o.CursorKey, Harvest: o.Harvest,
 		DirectoryFeed: o.DirectoryFeed, DirectorySource: o.DirectorySource, Bilateral: o.Bilateral}}
-}
-
-// NewPlatformFeed tạo luồng phản hồi của HTX qua Application API công khai (tài khoản dịch
-// vụ tenant MKG, client agrigreen-mkg-sync, vai mkg_sync).
-func NewPlatformFeed(cfg PlatformConfig, clk clock.Clock) port.HTXResponseFeed {
-	return adapter.NewPlatformHTTP(cfg, func() time.Time { return clk.Now() })
-}
-
-// FeedResult là kết quả một lượt kéo phản hồi của HTX.
-type FeedResult = app.FeedResult
-
-// SyncHTXResponses chạy một lượt kéo phản hồi của HTX cho tenant MKG tid (job, kiểm thử).
-func (m *Module) SyncHTXResponses(ctx context.Context, tid uuid.UUID) (FeedResult, error) {
-	return m.svc.SyncHTXResponses(ctx, tid)
-}
-
-// Jobs trả job định kỳ của module cho bộ lập lịch của api-internal (chỉ leader chạy): kéo phản
-// hồi của HTX mỗi interval (mặc định 5 phút) cho tenant MKG tid. Không có luồng → không có job.
-func (m *Module) Jobs(tid uuid.UUID, interval time.Duration, log *slog.Logger) []schedule.Job {
-	if m.svc.Feed == nil || tid == uuid.Nil {
-		return nil
-	}
-	return m.htxJobs(tid, interval, log)
 }
 
 // HarvestJobs trả job làm mới bảng đệm ngày gặt (FM-01/02) của các lệnh gom đang mở mỗi
@@ -164,32 +139,6 @@ func (m *Module) RefreshDirectory(ctx context.Context, tid uuid.UUID) (app.Direc
 // RefreshHarvestDates chạy một lượt làm mới bảng đệm ngày gặt cho tenant tid (job, kiểm thử).
 func (m *Module) RefreshHarvestDates(ctx context.Context, tid uuid.UUID) (app.HarvestRefresh, error) {
 	return m.svc.RefreshHarvestDates(ctx, tid)
-}
-
-func (m *Module) htxJobs(tid uuid.UUID, interval time.Duration, log *slog.Logger) []schedule.Job {
-	if interval <= 0 {
-		interval = 5 * time.Minute
-	}
-	return []schedule.Job{{
-		Name: port.JobHTXResponses, Spec: schedule.Every{Interval: interval}, RunOnStart: true, Timeout: 10 * time.Minute,
-		Run: func(ctx context.Context) error {
-			r, err := m.svc.SyncHTXResponses(ctx, tid)
-			if log != nil {
-				outcome := "ok"
-				if err != nil {
-					outcome = "error"
-				}
-				log.Info("kéo phản hồi của HTX", "event", "job."+port.JobHTXResponses, "recorded", r.Recorded,
-					"duplicate", r.Duplicate, "skipped", r.Skipped, "parked", r.Parked, "cursor", r.Cursor, "outcome", outcome)
-				if r.Parked > 0 {
-					// Mục lỗi vĩnh viễn đã gác (htx_feed_parked) — vận hành xử lý tay; metric ag.fieldops.htx_feed.parked.
-					log.Warn("gác phản hồi HTX lỗi vĩnh viễn", "event", "job."+port.JobHTXResponses+".parked",
-						"parked", r.Parked, "code", r.LastParked, "outcome", "parked")
-				}
-			}
-			return err
-		},
-	}}
 }
 
 // PlatformConfig là cấu hình tài khoản dịch vụ MKG gọi Application API.
