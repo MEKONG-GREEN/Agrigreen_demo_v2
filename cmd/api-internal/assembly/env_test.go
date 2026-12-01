@@ -67,7 +67,7 @@ func TestEnvDuration(t *testing.T) {
 // Jobs trả lỗi trước khi chạm module khi biến của job được chọn sai cú pháp.
 func TestJobsRejectsInvalidEnv(t *testing.T) {
 	for _, c := range []struct{ job, env, val string }{
-		{"fieldops_htx_responses", "AG_MKG_TENANT_ID", "not-a-uuid"},
+		{"fieldops_bilateral", "AG_MKG_TENANT_ID", "not-a-uuid"},
 		{"fieldops_harvest_dates", "AG_FIELDOPS_HARVEST_POLL_INTERVAL", "1 giờ"},
 		{"logistics_alerts", "AG_LOGISTICS_ALERT_INTERVAL", "15"},
 	} {

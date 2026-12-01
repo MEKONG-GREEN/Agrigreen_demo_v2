@@ -296,7 +296,6 @@ func TestKNConnectorTokenRejectedOutsideScope_NDC320(t *testing.T) {
 		{"thửa trong phạm vi (plot_viewer)", f.srv.URL, "GET", "/v1/plots?bbox=105,10,106,11", nil},
 		{"vẽ thửa (plot_editor)", f.srv.URL, "POST", "/v1/plots", nil},
 		{"ngừng dùng thửa (plot_editor)", f.srv.URL, "POST", "/v1/plots/" + ref + "/retire", nil},
-		{"đối tác MKG: phản hồi HTX (mkg_sync)", f.srv.URL, "GET", "/v1/partner/htx-collection/responses", nil},
 		{"đối tác MKG: danh bạ HTX (mkg_sync)", f.srv.URL, "GET", "/v1/partner/cooperatives", nil},
 		{"Admin: quản trị tài khoản", admin.URL, "GET", "/v1/accounts/users", nil},
 		{"Admin: tạo tài khoản", admin.URL, "POST", "/v1/accounts/users", nil},
