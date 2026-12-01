@@ -85,10 +85,9 @@ func (f *fixture) as(tid, org uuid.UUID, roles ...string) caller {
 	return caller{f: f, tid: tid, org: org, token: tok, actor: actor}
 }
 
-func (f *fixture) platformAdmin() caller { return f.as(f.tenant, uuid.Nil, authz.RolePlatformAdmin) }
-func (f *fixture) managerA() caller      { return f.as(f.tenant, f.coopA, port.RoleCoopManager) }
-func (f *fixture) managerB() caller      { return f.as(f.tenant, f.coopB, port.RoleCoopManager) }
-func (f *fixture) officerA() caller      { return f.as(f.tenant, f.knA, partyport.RoleKNOfficer) }
+func (f *fixture) managerA() caller { return f.as(f.tenant, f.coopA, port.RoleCoopManager) }
+func (f *fixture) managerB() caller { return f.as(f.tenant, f.coopB, port.RoleCoopManager) }
+func (f *fixture) officerA() caller { return f.as(f.tenant, f.knA, partyport.RoleKNOfficer) }
 
 func (f *fixture) ctxFor(c caller, roles ...string) context.Context {
 	ctx := tenant.WithID(context.Background(), c.tid)
@@ -157,11 +156,6 @@ func get(m any, path ...string) any {
 func str(m any, path ...string) string {
 	s, _ := get(m, path...).(string)
 	return s
-}
-
-func num(m any, path ...string) float64 {
-	n, _ := get(m, path...).(float64)
-	return n
 }
 
 func list(m any, path ...string) []any {
