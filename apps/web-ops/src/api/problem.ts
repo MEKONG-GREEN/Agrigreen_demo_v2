@@ -498,6 +498,7 @@ export const PROBLEM_MESSAGES: Readonly<Record<string, string>> = {
     "Trạng thái hiện tại không cho phép thao tác này (vd duyệt bản không còn chờ duyệt, phát hành khóa cho khách hàng chưa hoạt động, đăng ký trùng sản phẩm). Vui lòng tải lại.",
   "apiclient.not_operator_tenant": "Tài khoản của bạn không thuộc đơn vị vận hành Public API.",
   "apiclient.dependency_unavailable": "Dịch vụ khóa API hoặc nguồn dữ liệu tạm thời chưa sẵn sàng. Vui lòng thử lại sau.",
+  "apiclient.collection_source_unavailable": "Nguồn dữ liệu thu gom (dữ kiện thửa, vụ của HTX) tạm thời chưa sẵn sàng. Vui lòng thử lại sau.",
   "apiclient.job_not_found": "Không tìm thấy việc xuất dữ liệu.",
   "apiclient.job_not_ready": "Việc xuất dữ liệu chưa hoàn tất — chưa tải được tệp.",
   "apiclient.export_not_supported": "Sản phẩm dữ liệu này chưa hỗ trợ xuất tệp.",
