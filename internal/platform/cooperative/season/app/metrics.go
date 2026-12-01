@@ -11,6 +11,7 @@ import (
 
 	metricsport "github.com/MEKONG-GREEN/Agrigreen_demo_v2/internal/platform/metrics/port"
 	"github.com/MEKONG-GREEN/Agrigreen_demo_v2/internal/shared/clock"
+	shareddb "github.com/MEKONG-GREEN/Agrigreen_demo_v2/internal/shared/db"
 	"github.com/MEKONG-GREEN/Agrigreen_demo_v2/internal/shared/tenant"
 )
 
@@ -25,7 +26,17 @@ const (
 // harvest_declaration: sự việc mới nhất (seq) của mỗi vụ thửa có recorded_at <
 // Cutoff(D). Phạm vi theo xã (commune_code). Đọc CHỈ view hệ HTX công bố (pf_cooperative_pub, port/pub.go)
 // bằng vai r_cooperative — gốc lắp ráp nối làm nguồn "pf/cropcycle" của pf/metrics (NDC-MKG-CROPCYCLE-PUB #328).
-type MetricsSource struct{ Svc *Service }
+type MetricsSource struct {
+	Svc *Service
+	// Replica (#336): bản sao chỉ đọc (vai r_cooperative); AsOfAt, Scopes đọc bản sao khi đã phát lại tới cutoff, không
+	// thì Svc.DB (db.AnalyticsPool). nil → Svc.DB.
+	Replica tenant.Beginner
+}
+
+// read chọn pool đọc cho mốc cutoff (db.AnalyticsPool, cùng điều kiện với pf/metrics).
+func (m MetricsSource) read(ctx context.Context, cutoff time.Time) tenant.Beginner {
+	return shareddb.AnalyticsPool(ctx, m.Svc.DB, m.Replica, cutoff, m.Svc.Log, "cooperative.metrics")
+}
 
 // AsOf thực hiện metrics/port.Source.
 func (m MetricsSource) AsOf(ctx context.Context, key metricsport.Key, d clock.Date, sc metricsport.Scope) (metricsport.Value, error) {
@@ -52,7 +63,7 @@ func (m MetricsSource) AsOfAt(ctx context.Context, key metricsport.Key, d clock.
 	if len(sc.Units) > 0 {
 		units = sc.Units
 	}
-	err := tenant.WithTenantTxOptions(ctx, m.Svc.DB, sc.TenantID, pgx.TxOptions{AccessMode: pgx.ReadOnly}, func(tx pgx.Tx) error {
+	err := tenant.WithTenantTxOptions(ctx, m.read(ctx, cutoff), sc.TenantID, pgx.TxOptions{AccessMode: pgx.ReadOnly}, func(tx pgx.Tx) error {
 		var n int64
 		var a, b string
 		var wmID *uuid.UUID
@@ -111,7 +122,7 @@ func (m MetricsSource) Scopes(ctx context.Context, key metricsport.Key, d clock.
 		table = "pf_cooperative_pub.v1_harvest_declaration"
 	}
 	var out []metricsport.Scope
-	err := tenant.WithTenantTxOptions(ctx, m.Svc.DB, tid, pgx.TxOptions{AccessMode: pgx.ReadOnly}, func(tx pgx.Tx) error {
+	err := tenant.WithTenantTxOptions(ctx, m.read(ctx, metricsport.Cutoff(d)), tid, pgx.TxOptions{AccessMode: pgx.ReadOnly}, func(tx pgx.Tx) error {
 		rows, err := tx.Query(ctx, `SELECT DISTINCT upper(season_code), season_year, commune_code FROM `+table+`
 		  WHERE recorded_at < $1 AND season_year >= $2 ORDER BY 1, 2, 3`, metricsport.Cutoff(d).UTC(), d.Year-metricSeasonHistory)
 		if err != nil {

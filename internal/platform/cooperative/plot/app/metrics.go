@@ -11,6 +11,7 @@ import (
 
 	metricsport "github.com/MEKONG-GREEN/Agrigreen_demo_v2/internal/platform/metrics/port"
 	"github.com/MEKONG-GREEN/Agrigreen_demo_v2/internal/shared/clock"
+	shareddb "github.com/MEKONG-GREEN/Agrigreen_demo_v2/internal/shared/db"
 	"github.com/MEKONG-GREEN/Agrigreen_demo_v2/internal/shared/tenant"
 )
 
@@ -21,7 +22,17 @@ const MetricPlotsDigitised metricsport.Key = "geo.plots_digitised"
 // plot_boundary (recorded_at < Cutoff(D)), phạm vi theo xã; và metrics/port.GeometryResolver
 // (hình học GeoJSON theo id dòng sổ bất biến — tra as-of cho phát lại lớp GIS). Đọc CHỈ view hệ HTX
 // công bố (pf_cooperative_pub, port/pub.go) — gốc lắp ráp nối làm nguồn của pf/metrics (NDC-CORE-DECOUPLE #322).
-type MetricsSource struct{ Svc *Service }
+type MetricsSource struct {
+	Svc *Service
+	// Replica (#336): bản sao chỉ đọc (vai r_cooperative); AsOfAt, Scopes đọc bản sao khi đã phát lại tới cutoff, không
+	// thì Svc.DB (db.AnalyticsPool). nil → Svc.DB.
+	Replica tenant.Beginner
+}
+
+// read chọn pool đọc cho mốc cutoff (db.AnalyticsPool, cùng điều kiện với pf/metrics).
+func (m MetricsSource) read(ctx context.Context, cutoff time.Time) tenant.Beginner {
+	return shareddb.AnalyticsPool(ctx, m.Svc.DB, m.Replica, cutoff, m.Svc.Log, "cooperative.metrics")
+}
 
 // AsOf thực hiện metrics/port.Source.
 func (m MetricsSource) AsOf(ctx context.Context, key metricsport.Key, d clock.Date, sc metricsport.Scope) (metricsport.Value, error) {
@@ -44,7 +55,7 @@ func (m MetricsSource) AsOfAt(ctx context.Context, key metricsport.Key, d clock.
 	if len(sc.Units) > 0 {
 		units = sc.Units
 	}
-	err := tenant.WithTenantTxOptions(ctx, m.Svc.DB, sc.TenantID, pgx.TxOptions{AccessMode: pgx.ReadOnly}, func(tx pgx.Tx) error {
+	err := tenant.WithTenantTxOptions(ctx, m.read(ctx, cutoff), sc.TenantID, pgx.TxOptions{AccessMode: pgx.ReadOnly}, func(tx pgx.Tx) error {
 		var n int64
 		var wmID *uuid.UUID
 		var wmAt *time.Time
@@ -72,7 +83,7 @@ func (m MetricsSource) AsOfAt(ctx context.Context, key metricsport.Key, d clock.
 // Scopes thực hiện metrics/port.ScopeLister: toàn tenant + từng xã có thửa.
 func (m MetricsSource) Scopes(ctx context.Context, _ metricsport.Key, d clock.Date, tid uuid.UUID) ([]metricsport.Scope, error) {
 	out := []metricsport.Scope{{TenantID: tid}}
-	err := tenant.WithTenantTxOptions(ctx, m.Svc.DB, tid, pgx.TxOptions{AccessMode: pgx.ReadOnly}, func(tx pgx.Tx) error {
+	err := tenant.WithTenantTxOptions(ctx, m.read(ctx, metricsport.Cutoff(d)), tid, pgx.TxOptions{AccessMode: pgx.ReadOnly}, func(tx pgx.Tx) error {
 		rows, err := tx.Query(ctx, `SELECT DISTINCT commune_code FROM pf_cooperative_pub.v1_plot_event WHERE recorded_at < $1 ORDER BY 1`, metricsport.Cutoff(d).UTC())
 		if err != nil {
 			return err

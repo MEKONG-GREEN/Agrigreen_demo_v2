@@ -90,6 +90,8 @@ type Module struct {
 	// D2 (ADR-0052): sổ neo HTX ở lõi chung pf/party từ #316 — hệ HTX chỉ đọc trạng thái xác nhận, bí danh qua hợp đồng
 	// pf_party_pub.v1_htx_anchor_aliases và trả số dòng dữ liệu của mình cho báo cáo nhận quyền.
 	anchors app.Anchors
+	// replica (#336): pool bản sao chỉ đọc (vai r_cooperative) cho nguồn chỉ số; nil → primary.
+	replica tenant.Beginner
 }
 
 // New tạo module; mọi giao dịch chạy dưới r_cooperative (db.ForModule(DBModule)).
@@ -247,14 +249,21 @@ func (m *Module) ReportData() cropcyclesrc.ReportData { return seasonapp.ReportD
 
 // PlotMetrics cho pf/metrics (qua gốc lắp ráp, NDC-CORE-DECOUPLE #322): chỉ số geo.plots_digitised và hình học ranh
 // giới thửa/HTX as-of, đọc view hệ HTX công bố (pf_cooperative_pub) — lõi không đọc dữ liệu của hệ HTX.
-func (m *Module) PlotMetrics() plotapp.MetricsSource { return plotapp.MetricsSource{Svc: m.plot} }
+func (m *Module) PlotMetrics() plotapp.MetricsSource {
+	return plotapp.MetricsSource{Svc: m.plot, Replica: m.replica}
+}
 
 // SeasonMetrics cho pf/metrics (qua gốc lắp ráp, NDC-MKG-CROPCYCLE-PUB #328): chỉ số cc.season_area_ha, cc.yield_t_per_ha
 // (source_module "pf/cropcycle" của định nghĩa), đọc view hệ HTX công bố (pf_cooperative_pub) — lõi không đọc dữ liệu
 // của hệ HTX.
 func (m *Module) SeasonMetrics() seasonapp.MetricsSource {
-	return seasonapp.MetricsSource{Svc: m.season}
+	return seasonapp.MetricsSource{Svc: m.season, Replica: m.replica}
 }
+
+// UseReplica (#336) nối pool bản sao chỉ đọc (AG_DB_REPLICA_URL, gốc lắp ráp) cho nguồn chỉ số PlotMetrics, SeasonMetrics:
+// đọc bản sao khi đã phát lại tới mốc cutoff, không thì primary (db.AnalyticsPool, cùng điều kiện với pf/metrics). Gọi
+// trước PlotMetrics, SeasonMetrics.
+func (m *Module) UseReplica(b tenant.Beginner) { m.replica = forModule(b) }
 
 // AggJobs là job tổng hợp vượt đơn vị hệ HTX khai trên view mình công bố (#328) — gốc lắp ráp đưa cho bộ chạy r_agg của
 // pf/metrics (cmd/worker -agg-run).

@@ -116,13 +116,41 @@ func TestRealmsRouteByID_NDC335(t *testing.T) {
 	if err := r.SetEnabled(ctx, uuid.New(), true); !errors.Is(err, port.ErrUserNotFound) {
 		t.Errorf("người dùng không có: %v", err)
 	}
-	// Realm htx lỗi → lỗi, không đoán sang realm chính.
+}
+
+// #336: realm htx lỗi (khác không có người dùng) không kéo theo lỗi tài khoản realm chính; người dùng không ở realm
+// chính nhận lỗi gốc của realm htx, không phải ErrUserNotFound.
+func TestRealmsHTXDownFallsBackToMain_NDC336(t *testing.T) {
+	ctx := context.Background()
+	r, main, htx := newRealms()
+	tid := uuid.New()
+	farmer := htx.Seed(port.NewUser{Username: "0912000002", TenantID: tid}, true, port.RoleFarmer)
+	officer := main.Seed(port.NewUser{Username: "can-bo-2", Email: "cb2@vi-du.vn", TenantID: tid}, true, "kn_officer")
 	htx.Fail("GetUser", port.ErrUnavailable)
-	if err := r.SetEnabled(ctx, officer, false); !errors.Is(err, port.ErrUnavailable) {
-		t.Errorf("realm htx không phản hồi: %v", err)
+
+	if u, err := r.GetUser(ctx, officer); err != nil || u.ID != officer {
+		t.Fatalf("đọc cán bộ realm chính khi realm htx lỗi: %+v %v", u.ID, err)
 	}
-	if u, _ := main.GetUser(ctx, officer); !u.Enabled {
-		t.Error("realm htx lỗi thì không được ghi vào realm chính")
+	if err := r.SetEnabled(ctx, officer, false); err != nil {
+		t.Fatalf("khóa cán bộ realm chính khi realm htx lỗi: %v", err)
+	}
+	if u, _ := main.GetUser(ctx, officer); u.Enabled {
+		t.Error("khóa cán bộ phải tắt tài khoản ở realm chính")
+	}
+	if roles, err := r.RealmRoles(ctx, officer); err != nil || !slices.Equal(roles, []string{"kn_officer"}) {
+		t.Errorf("vai cán bộ khi realm htx lỗi: %v %v", roles, err)
+	}
+	for _, id := range []uuid.UUID{farmer, uuid.New()} {
+		if _, err := r.GetUser(ctx, id); !errors.Is(err, port.ErrUnavailable) || errors.Is(err, port.ErrUserNotFound) {
+			t.Errorf("đọc %s khi realm htx lỗi: %v, mong lỗi gốc ErrUnavailable", id, err)
+		}
+		if err := r.SetEnabled(ctx, id, false); !errors.Is(err, port.ErrUnavailable) || errors.Is(err, port.ErrUserNotFound) {
+			t.Errorf("khóa %s khi realm htx lỗi: %v, mong lỗi gốc ErrUnavailable", id, err)
+		}
+	}
+	htx.Fail("GetUser", nil)
+	if u, _ := htx.GetUser(ctx, farmer); !u.Enabled {
+		t.Error("realm htx lỗi thì không được đổi tài khoản realm htx")
 	}
 }
 

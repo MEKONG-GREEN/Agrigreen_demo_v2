@@ -20,6 +20,7 @@ import (
 
 	"github.com/MEKONG-GREEN/Agrigreen_demo_v2/internal/platform/metrics/port"
 	"github.com/MEKONG-GREEN/Agrigreen_demo_v2/internal/shared/clock"
+	shareddb "github.com/MEKONG-GREEN/Agrigreen_demo_v2/internal/shared/db"
 	"github.com/MEKONG-GREEN/Agrigreen_demo_v2/internal/shared/tenant"
 )
 
@@ -249,33 +250,8 @@ func (p mechPub) Scopes(ctx context.Context, _ port.Key, d clock.Date, tid uuid.
 // Bản sao chỉ đọc (R-DB-10 §22.1)
 // ---------------------------------------------------------------------------
 
-// analytics chọn pool đọc phân tích: bản sao chỉ đọc (Service.Replica, AG_DB_REPLICA_URL) khi đã nối VÀ đã phát
-// lại giao dịch tới mốc cutoff (pg_last_xact_replay_timestamp() ≥ cutoff) — giá trị ngày D đã ghi sổ không được
-// thiếu dòng ghi nhận trước Cutoff(D) chỉ vì bản sao trễ; không thì primary. DSN trỏ vào primary (không ở chế độ
-// phục hồi) → dùng luôn. Lỗi kiểm tra → primary (ghi cảnh báo).
+// analytics chọn pool đọc phân tích: bản sao chỉ đọc (Service.Replica) khi đã nối và đã phát lại tới mốc cutoff, không
+// thì primary (db.AnalyticsPool — dùng chung với nguồn chỉ số của hệ HTX, #336).
 func (s *Service) analytics(ctx context.Context, cutoff time.Time) tenant.Beginner {
-	if s.Replica == nil {
-		return s.DB
-	}
-	var recovery bool
-	var replay *time.Time
-	tx, err := s.Replica.BeginTx(ctx, pgx.TxOptions{AccessMode: pgx.ReadOnly})
-	if err == nil {
-		err = tx.QueryRow(ctx, `SELECT pg_is_in_recovery(), pg_last_xact_replay_timestamp()`).Scan(&recovery, &replay)
-		_ = tx.Rollback(ctx)
-	}
-	switch {
-	case err != nil:
-		if s.Log != nil {
-			s.Log.Warn("bản sao chỉ đọc không dùng được — đọc primary", "event", "metrics.replica_fallback", "error", err.Error())
-		}
-		return s.DB
-	case !recovery, replay != nil && !replay.Before(cutoff):
-		return s.Replica
-	}
-	if s.Log != nil {
-		s.Log.Info("bản sao chỉ đọc chưa phát lại tới cutoff — đọc primary", "event", "metrics.replica_lagging",
-			"cutoff", cutoff.UTC().Format(time.RFC3339), "replay", replay)
-	}
-	return s.DB
+	return shareddb.AnalyticsPool(ctx, s.DB, s.Replica, cutoff, s.Log, "metrics")
 }
