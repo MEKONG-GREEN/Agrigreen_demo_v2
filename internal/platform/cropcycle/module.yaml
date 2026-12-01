@@ -7,8 +7,6 @@ kind: domain
 zones: [pf]
 version: 2.0.0
 depends:
-  pf/apiclient: ">=1.0 <2"
-  pf/cooperative: ">=1.0 <2"
   pf/notify: ">=1.0 <2"
   pf/party: ">=2.0 <3"
   pf/sync: ">=1.0 <2"
@@ -22,7 +20,7 @@ provides:
   data_products: []
 consumes:
   events: []
-permissions: [coop_manager, mkg_sync]
+permissions: [coop_manager]
 shares: []
 owns_schema: [pf_cropcycle, pf_cropcycle_pub]
 enable: per_tenant

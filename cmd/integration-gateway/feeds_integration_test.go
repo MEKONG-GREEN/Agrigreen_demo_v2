@@ -15,7 +15,6 @@ import (
 	"github.com/MEKONG-GREEN/Agrigreen_demo_v2/contracts/integration"
 	apiclientport "github.com/MEKONG-GREEN/Agrigreen_demo_v2/internal/platform/apiclient/port"
 	"github.com/MEKONG-GREEN/Agrigreen_demo_v2/internal/platform/cooperative"
-	"github.com/MEKONG-GREEN/Agrigreen_demo_v2/internal/platform/cropcycle"
 	"github.com/MEKONG-GREEN/Agrigreen_demo_v2/internal/platform/masterdata"
 	"github.com/MEKONG-GREEN/Agrigreen_demo_v2/internal/shared/clock"
 	"github.com/MEKONG-GREEN/Agrigreen_demo_v2/internal/shared/dbadmin"
@@ -52,16 +51,16 @@ func (e *intEnv) onboardFeed() (clientID, key string) {
 	return clientID, key
 }
 
-// buildFeeds chạy job dựng của pf/apiclient (như cmd/worker) trên module THẬT của cổng: nguồn ô thô pf/cropcycle
-// (dữ kiện thửa và vụ pf/cooperative, đơn vị hành chính + k ở pf/masterdata), một tenant đóng góp = bên cấp.
+// buildFeeds chạy job dựng của pf/apiclient (như cmd/worker) trên module THẬT của cổng: nguồn ô thô của chính pf/apiclient
+// từ sổ song phương (#330; dữ kiện thửa và vụ pf/cooperative, đơn vị hành chính + k ở pf/masterdata), một tenant đóng
+// góp = bên cấp.
 func (e *intEnv) buildFeeds() {
 	e.t.Helper()
 	pool, clk := e.pg.Pool(e.t, migrations.PF, dbadmin.AppPublic), clock.System{}
 	md := masterdata.New(pool, clk)
-	cc := cropcycle.New(pool, clk, cropcycle.Deps{})
 	coop := cooperative.New(pool, clk, cooperative.Deps{}) // W3.3: thửa và vụ ở pf_coop (r_cooperative)
-	cc.UseCollectionVolume(coop.Plots(), coop.Seasons(), md.AdminUnits())
-	e.mod.UseFeedSources(cc.AggregateSource(), apiclientport.StaticContributors{e.grantor}, md.Params())
+	e.mod.UseCollectionFacts(coop.CollectionFacts(), md.AdminUnits())
+	e.mod.UseFeedSources(e.mod.AggregateSource(), apiclientport.StaticContributors{e.grantor}, md.Params())
 	if _, err := e.mod.BuildFeeds(context.Background()); err != nil {
 		e.t.Fatalf("dựng feed: %v", err)
 	}

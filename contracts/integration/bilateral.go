@@ -1,6 +1,6 @@
 package integration
 
-// Luồng song phương (ADR-0034; W5.6): phần dùng CHUNG cho hai bên của cặp — nền tảng (sổ song phương pf_coop,
+// Luồng song phương (ADR-0034; W5.6): phần dùng CHUNG cho hai bên của cặp — nền tảng (sổ song phương ở lõi pf_apiclient,
 // cổng tích hợp) và đối tác (bộ điều hợp của MKG) — để cùng một công thức cho khóa nghiệp vụ, băm bản ghi và tổng
 // kiểm theo ngày (R-INT-10). Chỉ thư viện chuẩn: gói này được cả vùng nền tảng lẫn vùng mkg import.
 

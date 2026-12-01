@@ -12,7 +12,6 @@ provides:
   ports:
     - BilateralGateway
     - DirectoryFeed
-    - HTXResponseFeed
     - HarvestCalendar
     - KgPerRollEstimates
     - PlatformDirectory

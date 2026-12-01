@@ -7,7 +7,6 @@ modules:
   pf/apiclient: ">=1.0 <2"     # khách hàng Public API (Admin API, integration-gateway)
   pf/content: ">=1.0 <2"
   pf/cooperative: ">=1.0 <2"   # dữ kiện thửa/vụ của sản phẩm dữ liệu Public API
-  pf/cropcycle: ">=2.0 <3"     # quy trình SOP; dữ liệu vụ của Public API
   pf/evidence: ">=1.0 <2"      # cap/evidence: tệp minh chứng, Open(purpose) có nhật ký (W6.5)
   pf/extdata: ">=1.0 <2"
   pf/geo: ">=2.0 <3"           # nhập thửa, biên tập bản đồ, quy chuẩn hiển thị; map_consumer

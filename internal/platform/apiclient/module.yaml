@@ -12,7 +12,9 @@ provides:
   ports:
     - AggregateSource
     - Authenticator
+    - BilateralHTX
     - BilateralLedger
+    - CollectionFacts
     - CollectionVolumeSource
     - Contributors
     - HubCapacitySource

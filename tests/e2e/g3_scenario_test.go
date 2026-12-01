@@ -16,7 +16,6 @@ import (
 	"github.com/MEKONG-GREEN/Agrigreen_demo_v2/internal/mkg/hub"
 	"github.com/MEKONG-GREEN/Agrigreen_demo_v2/internal/mkg/measurement"
 	mport "github.com/MEKONG-GREEN/Agrigreen_demo_v2/internal/mkg/measurement/port"
-	"github.com/MEKONG-GREEN/Agrigreen_demo_v2/internal/platform/cropcycle"
 	"github.com/MEKONG-GREEN/Agrigreen_demo_v2/internal/platform/metrics"
 	metricsport "github.com/MEKONG-GREEN/Agrigreen_demo_v2/internal/platform/metrics/port"
 	"github.com/MEKONG-GREEN/Agrigreen_demo_v2/internal/platform/mrv"
@@ -68,8 +67,8 @@ type g3 struct {
 
 // TestG3FieldToCustomer là kịch bản chấp nhận G3 (docs/uat/g3-acceptance.md) — "từ ruộng tới
 // nhà máy khách": lệnh gom (lập ≠ duyệt) → đếm cuộn bale → gather → boat_load (proto FM-04) →
-// van htx_collection_statement sang nền tảng → quản lý HTX xác nhận trên nền tảng → job MKG kéo
-// phản hồi (RB-6 chiều mua) → phiên cân HUB_IN, lô số đo ký Ed25519 qua ingest mTLS → phiếu
+// bảng kê ở MKG (van collection_* của nền tảng đã đóng từ #330 — đường MKG ↔ HTX qua sổ song phương ở lõi kiểm ở
+// w56_bilateral_test.go) → MKG ghi thay xác nhận của HTX (RB-6 chiều mua) → phiên cân HUB_IN, lô số đo ký Ed25519 qua ingest mTLS → phiếu
 // 96 800 kg (R-70) → nhận hub từ phiếu (Q-MKG-04) → xuất hub + phiếu HUB_OUT → CUSTOMER_IN nhập
 // tay kèm bằng chứng vượt dung sai → đối soát gắn cờ + mở tranh chấp (RB-6 chiều bán) → van MRV
 // bằng chứng thu gom → pf/mrv bằng chứng + độ đầy đủ (KN US-MRV-01..05) → phát lại GIS theo ngày
@@ -78,7 +77,7 @@ type g3 struct {
 //
 // RB-2 / Q-MKG-12 (ADR-0020): HAI tenant — tenant chương trình (nền tảng, bên cấp) ≠ tenant MKG.
 // Nền tảng → MKG chỉ qua bề mặt đối tác /v1/partner/* sau cấp quyền chia sẻ (đề xuất ≠ duyệt); MKG →
-// nền tảng chỉ qua van, consumer ghi vào tenant bên cấp; bước 16 thu hồi và kiểm đọc bị chặn.
+// nền tảng chỉ qua van có hợp đồng (hub, MRV), consumer ghi vào tenant bên cấp; bước 16 thu hồi và kiểm đọc bị chặn.
 func TestG3FieldToCustomer(t *testing.T) {
 	s := harness.New(t)
 	tid, mkg := harness.NewTenant(), harness.NewTenant()
@@ -98,8 +97,8 @@ func TestG3FieldToCustomer(t *testing.T) {
 		{"03_co_so_hub_va_so_thiet_bi_R56", g.stepFacilityDevices},
 		{"04_lenh_gom_lap_khac_duyet", g.stepOrder},
 		{"05_dem_cuon_FM04", g.stepRollCounts},
-		{"06_van_bang_ke_sang_nen_tang", g.stepStatementValve},
-		{"07_HTX_xac_nhan_MKG_keo_ve_RB6_mua", g.stepHTXConfirm},
+		{"06_bang_ke_MKG_van_thu_gom_da_dong", g.stepStatementValve},
+		{"07_MKG_ghi_thay_xac_nhan_HTX_RB6_mua", g.stepHTXConfirm},
 		{"08_can_HUB_IN_edge_ingest_R70", g.stepHubIn},
 		{"09_nhap_hub_tu_phieu_QMKG04", g.stepHubReceipt},
 		{"10_xuat_hub_can_HUB_OUT", g.stepHubOut},
@@ -312,50 +311,39 @@ func (g *g3) stepRollCounts() {
 	}
 }
 
-// 06 — van htx_collection_statement (và collection_schedule) sang nền tảng qua bơm outbox; sự kiện
-// nội bộ roll_count.recorded → hub + measurement (vhost mkg.internal). Quản lý HTX thấy bảng kê chờ.
+// 06 — sự kiện nội bộ roll_count.recorded → hub + measurement (vhost mkg.internal). Van collection_* của nền tảng đã
+// đóng (NDC-MKG-VALVE-BILATERAL #330): không consumer nền tảng nào nhận bảng kê qua van, quản lý HTX không thấy bảng kê
+// mới ở lịch sử van — lịch gom, bảng kê, phản hồi đi qua sổ song phương ở lõi (w56_bilateral_test.go).
 func (g *g3) stepStatementValve() {
 	g.pm.run()
-	for _, c := range []string{"pf.cropcycle.htx_collection_valve", "mkg.hub.roll_count", winternal.RollCountReconcileConsumer} {
+	for _, c := range []string{"mkg.hub.roll_count", winternal.RollCountReconcileConsumer} {
 		if g.pm.byConsumer[c] == 0 {
 			g.t.Fatalf("consumer %s chưa nhận sự kiện: %v", c, g.pm.byConsumer)
 		}
 	}
-	r := g.want(g.mgr.Do(harness.App, http.MethodGet, "/v1/cropcycle/htx-collection/statements?status=pending", "", nil), 200, "bảng kê chờ")
-	it := r.Items()
-	if len(it) != 1 || str(it[0], "statement_ref") != g.statementRef || num(it[0], "rolls") != g3BoatLoad || str(it[0], "plot_code") == "" {
-		g.t.Fatalf("bảng kê chờ phản hồi (4 400 cuộn, mã thửa): %s", trim(r.Raw))
+	if n := g.pm.byConsumer["pf.cropcycle.htx_collection_valve"]; n != 0 {
+		g.t.Fatalf("van thu gom đã đóng — không consumer nền tảng nào nhận bảng kê: %d", n)
 	}
-	for _, k := range []string{"mass_kg", "kg_per_roll", "yield_kg_per_roll", "price"} {
-		if _, ok := it[0][k]; ok {
-			g.t.Fatalf("bảng kê không được mang %s (không bao giờ qua van): %v", k, it[0])
-		}
-	}
-	if r := g.want(g.mgr.Do(harness.App, http.MethodGet, "/v1/cropcycle/htx-collection/schedules", "", nil), 200, "lịch gom"); len(r.Items()) != 1 {
-		g.t.Fatalf("lịch gom HTX: %s", trim(r.Raw))
+	if r := g.want(g.mgr.Do(harness.App, http.MethodGet, "/v1/cropcycle/htx-collection/statements", "", nil), 200, "lịch sử van"); len(r.Items()) != 0 {
+		g.t.Fatalf("van đóng — lịch sử van không có bảng kê mới: %s", trim(r.Raw))
 	}
 }
 
-// 07 — RB-6 chiều mua: quản lý HTX xác nhận trên nền tảng; job fieldops_htx_responses (leader
-// api-internal) kéo luồng phản hồi qua Application API → xác nhận kênh platform, đối soát khớp.
+// 07 — RB-6 chiều mua: nhân viên MKG ghi thay xác nhận của HTX (kênh mkg_on_behalf) → đối soát khớp. Kênh platform (HTX
+// tự xác nhận trên nền tảng, MKG đọc qua feed của cặp) kiểm ở w56_bilateral_test.go — harness không có cổng tích hợp.
 func (g *g3) stepHTXConfirm() {
-	g.want(g.mgr.Do(harness.App, http.MethodPost, "/v1/cropcycle/htx-collection/statements/"+g.statementRef+"/responses", "",
-		map[string]any{"revision": 1, "outcome": "confirmed"}), 201, "HTX xác nhận bảng kê")
-	ctx := context.Background()
-	res, err := g.m.Mods.Fieldops.SyncHTXResponses(ctx, g.mkg)
-	if err != nil || res.Recorded != 1 {
-		g.t.Fatalf("job kéo phản hồi HTX: %+v %v", res, err)
-	}
-	if res, err := g.m.Mods.Fieldops.SyncHTXResponses(ctx, g.mkg); err != nil || res.Recorded != 0 {
-		g.t.Fatalf("kéo lặp không được ghi trùng: %+v %v", res, err)
+	r := g.want(g.op.app(http.MethodPost, "/v1/fieldops/orders/"+g.order+"/htx-confirmations", map[string]any{"plot_ref": g.p.plots[0],
+		"outcome": "confirmed", "event_time": g.ago(time.Minute)}), 201, "MKG ghi thay xác nhận HTX")
+	if str(obj(r.Body, "reconciliation"), "statement_ref") != g.statementRef {
+		g.t.Fatalf("xác nhận theo đúng bảng kê: %s", trim(r.Raw))
 	}
 	rec := g.want(g.op.app(http.MethodGet, "/v1/fieldops/reconciliation?order_id="+g.order, nil), 200, "đối soát chiều mua")
 	if it := items(rec); len(it) != 1 || str(it[0], "status") != "match" {
 		g.t.Fatalf("đối soát HTX phải khớp: %s", trim(rec.Raw))
 	}
 	cf := g.want(g.op.app(http.MethodGet, "/v1/fieldops/orders/"+g.order+"/htx-confirmations", nil), 200, "xác nhận HTX")
-	if it := items(cf); len(it) != 1 || str(it[0], "channel") != "platform" {
-		g.t.Fatalf("xác nhận kênh platform: %s", trim(cf.Raw))
+	if it := items(cf); len(it) != 1 || str(it[0], "channel") != "mkg_on_behalf" {
+		g.t.Fatalf("xác nhận kênh mkg_on_behalf: %s", trim(cf.Raw))
 	}
 }
 
@@ -631,8 +619,6 @@ func (g *g3) stepAppendOnly() {
 		{migrations.MKG, hub.DBRole, "mkg_hub.stock_movement"},
 		{migrations.TS, mport.TSReaderRole, "ts_weigh.raw_reading"},
 		{migrations.TS, mport.TSReaderRole, "ts_weigh.reading_batch"},
-		{migrations.PF, cropcycle.DBRole, "pf_cropcycle.collection_valve_receipt"},
-		{migrations.PF, cropcycle.DBRole, "pf_cropcycle.collection_response"},
 		{migrations.PF, mrv.DBRole, "pf_mrv.collection_evidence"},
 		{migrations.PF, metrics.DBRole, "pf_metrics.layer_event"},
 		{migrations.PF, metrics.DBRole, "pf_metrics.daily_value"},
@@ -733,18 +719,11 @@ func (g *g3) countIn(c migrations.Cluster, role string, tid uuid.UUID, q string)
 	return n
 }
 
-// 16 — RB-2 / Q-MKG-12 (ADR-0020): van MKG đã được ghi vào tenant chương trình (bên cấp) với nguồn =
-// tenant MKG, tenant MKG không có dòng nào ở pf; mọi lần MKG đọc nền tảng có trong sổ đọc bên cấp;
-// thu hồi cấp quyền → bề mặt đối tác 403 ngay, job kéo phản hồi HTX lỗi (không tiến con trỏ), lệnh
+// 16 — RB-2 / Q-MKG-12 (ADR-0020): van MKG (hub, MRV) đã được ghi vào tenant chương trình (bên cấp), tenant MKG không
+// có dòng nào ở pf; mọi lần MKG đọc nền tảng có trong sổ đọc bên cấp; thu hồi cấp quyền → bề mặt đối tác 403 ngay, lệnh
 // gom mới bị từ chối (HTX/thửa "không có"), van mới của MKG bị từ chối (DLQ).
 func (g *g3) stepRevokeShare() {
-	src := "SELECT count(*) FROM pf_cropcycle.collection_valve_receipt WHERE source_tenant_id = '" + g.mkg.String() + "'"
-	if n := g.countIn(migrations.PF, cropcycle.DBRole, g.tid, src); n == 0 {
-		g.t.Fatal("sổ nhận van phải ở tenant chương trình với source_tenant_id = tenant MKG")
-	}
 	for _, c := range []struct{ role, q string }{
-		{cropcycle.DBRole, "SELECT count(*) FROM pf_cropcycle.collection_valve_receipt"},
-		{cropcycle.DBRole, "SELECT count(*) FROM pf_cropcycle.collection_statement_view"},
 		{mrv.DBRole, "SELECT count(*) FROM pf_mrv.collection_evidence"},
 		{"geo_app", "SELECT count(*) FROM pf_geo.hub_view"},
 	} {
@@ -760,7 +739,7 @@ func (g *g3) stepRevokeShare() {
 	for _, it := range reads.Items() {
 		kinds[str(it, "kind")] = true
 	}
-	for _, k := range []string{"cooperative_directory", "plot_directory", "season_harvest_dates", "htx_collection_responses"} {
+	for _, k := range []string{"cooperative_directory", "plot_directory", "season_harvest_dates"} {
 		if !kinds[k] {
 			g.t.Fatalf("sổ đọc phải có lần đọc loại %s: %s", k, trim(reads.Raw))
 		}
@@ -771,9 +750,6 @@ func (g *g3) stepRevokeShare() {
 	r := mkgDo(g.t, g.s.App.URL, g.saToken, http.MethodGet, "/v1/partner/plots/"+g.p.plots[0], nil)
 	if r.Status != http.StatusForbidden || r.Code() != "party.share_grant_missing" {
 		g.t.Fatalf("sau thu hồi bề mặt đối tác phải 403: %d %s", r.Status, trim(r.Raw))
-	}
-	if _, err := g.m.Mods.Fieldops.SyncHTXResponses(context.Background(), g.mkg); err == nil {
-		g.t.Fatal("sau thu hồi job kéo phản hồi HTX phải lỗi (không tiến con trỏ)")
 	}
 	day := time.Now().In(clock.Zone())
 	if r := g.op.app(http.MethodPost, "/v1/fieldops/orders", map[string]any{"htx_ref": g.p.coopNK, "window_from": day.Format(time.DateOnly),

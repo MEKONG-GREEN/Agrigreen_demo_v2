@@ -6,7 +6,6 @@ modules:
   pf/accounts: ">=1.0 <2"      # /v1/farmer/* (hộ của tôi, cán bộ HTX)
   pf/content: ">=1.0 <2"
   pf/cooperative: ">=1.0 <2"
-  pf/cropcycle: ">=2.0 <3"
   pf/evidence: ">=1.0 <2"      # cap/evidence: tệp minh chứng, Open(purpose) có nhật ký (W6.5)
   pf/extension: ">=1.0 <2"     # yêu cầu hỗ trợ
   pf/geo: ">=2.0 <3"

@@ -8,7 +8,6 @@ modules:
   pf/contact: ">=1.0 <2"       # cap/directory: Contact dùng chung (FN-13), /v1/contacts/* (W11.23)
   pf/content: ">=1.0 <2"       # thư viện số, tài liệu (/v1/documents, /v1/library)
   pf/cooperative: ">=1.0 <2"   # dom/cooperative: HTX, hộ, thửa, vụ (W3.2 mặt tiền; W3.3 chuyển dữ liệu)
-  pf/cropcycle: ">=2.0 <3"     # xem mùa vụ HTX trong phạm vi (dom/cooperative shared-read)
   pf/evidence: ">=1.0 <2"      # cap/evidence: tệp minh chứng, Open(purpose) có nhật ký (W6.5)
   pf/extdata: ">=1.0 <2"       # lớp dữ liệu ngoài của bản đồ GIS
   pf/export: ">=1.0 <2"        # cap/export: mẫu văn bản có phiên bản, xuất .docx có băm, số văn bản (W10.17, ADR-0051)

@@ -28,7 +28,6 @@ import (
 	"github.com/MEKONG-GREEN/Agrigreen_demo_v2/contracts/dataproduct"
 	"github.com/MEKONG-GREEN/Agrigreen_demo_v2/internal/platform/apiclient"
 	apiclientport "github.com/MEKONG-GREEN/Agrigreen_demo_v2/internal/platform/apiclient/port"
-	ccport "github.com/MEKONG-GREEN/Agrigreen_demo_v2/internal/platform/cropcycle/port"
 	geoport "github.com/MEKONG-GREEN/Agrigreen_demo_v2/internal/platform/geo/port"
 	"github.com/MEKONG-GREEN/Agrigreen_demo_v2/internal/platform/metering"
 	meteringport "github.com/MEKONG-GREEN/Agrigreen_demo_v2/internal/platform/metering/port"
@@ -170,7 +169,7 @@ func TestG5ThirdPartyToStatement(t *testing.T) {
 // ---------- dựng bề mặt ----------
 
 // startPublicAPI dựng cmd/api-public bằng CHÍNH gốc lắp ráp của tiến trình (publicasm.Build → integrationPorts thật:
-// pf/metering, party/port/grantlookup, nguồn pf/cropcycle + pf/geo + pf/mrv + pf/masterdata), cùng database và kho
+// pf/metering, party/port/grantlookup, nguồn pf/apiclient (sổ song phương, #330) + pf/geo + pf/mrv + pf/masterdata), cùng database và kho
 // đối tượng với api-platform (tệp xuất do worker của nền tảng dựng).
 func (g *g5) startPublicAPI() {
 	t := g.t
@@ -343,9 +342,10 @@ func (g *g5) valve(evType, producer string, payload map[string]any) outbox.Envel
 // ---------- các bước ----------
 
 // 01 — tenant chương trình: dữ liệu chủ (đơn vị hành chính), cây tổ chức, danh mục MRV duyệt (R-56); thửa + vụ của 10
-// nông hộ (pf/geo, pf/cropcycle — dữ kiện của G2); tenant MKG công bố qua VAN (cấp quyền valve_collection + valve_hub
-// đề xuất ≠ duyệt): 10 bảng kê thu gom HTX, hai hub + sức chứa → consumer thật, egress kênh valve ở tenant MKG (bên
-// nhận = bên cấp); một minh chứng AWD → xuất gói MRV 202 + job → worker → completed (egress mrv_package).
+// nông hộ (pf/cooperative — dữ kiện của G2); 10 bảng kê số cuộn của MKG ở sổ song phương của lõi (#330 — van collection_*
+// đã đóng; bảng kê bên a ghi thẳng như cổng tích hợp); tenant MKG công bố hub qua VAN (cấp quyền valve_hub đề xuất ≠
+// duyệt): hai hub + sức chứa → consumer thật, egress kênh valve ở tenant MKG (bên nhận = bên cấp); một minh chứng AWD →
+// xuất gói MRV 202 + job → worker → completed (egress mrv_package).
 func (g *g5) stepProgrammeData() {
 	t, s := g.t, g.s
 	g.want(g.root.Do(harness.Admin, http.MethodPost, "/v1/masterdata/seed", "", map[string]any{}), 200, "seed dữ liệu chủ")
@@ -399,11 +399,26 @@ func (g *g5) stepProgrammeData() {
 		return nil
 	})
 
-	// Van MKG (ADR-0020): tenant chương trình cấp valve_collection + valve_hub cho tenant MKG.
-	s.GrantShare(g.prog, g.mkg, "Van công bố MKG → nền tảng (E2E G5)", partyport.KindValveCollection, partyport.KindValveHub)
-	for _, p := range g.plots {
-		g.valve(ccport.EventMKGHTXCollectionStatementPublished, "mkg/fieldops", map[string]any{"statement_ref": ids.New(), "htx_ref": g.coop,
-			"plot_ref": p.ref, "season_ref": p.season, "collected_on": p.month, "rolls": 10, "revision": 1})
+	// Van MKG (ADR-0020): tenant chương trình cấp valve_hub cho tenant MKG.
+	s.GrantShare(g.prog, g.mkg, "Van công bố MKG → nền tảng (E2E G5)", partyport.KindValveHub)
+	// #330: bảng kê số cuộn ở sổ song phương của lõi (roll_count_statement bên a, ngữ cảnh tenant MKG — WITH CHECK).
+	if err := tenant.WithTenantTx(ctx, s.PF(dbadmin.Migrator), g.mkg, func(tx pgx.Tx) error {
+		for i, p := range g.plots {
+			st := ids.New()
+			payload, _ := json.Marshal(map[string]any{"statement_ref": st, "schedule_ref": nil, "htx_ref": g.coop, "plot_ref": p.ref,
+				"season_ref": p.season, "collected_on": p.month[:10], "rolls": 10, "revision": 1})
+			if _, err := tx.Exec(ctx, `INSERT INTO pf_apiclient.bilateral_record (id, tenant_id, stream_key, pair_id, htx_node_id, counterparty_tenant_id,
+			    contract, contract_version, record_ref, business_key, payload, payload_sha256, author_side, channel, client_id, batch_id, item_index,
+			    event_time, actor_ref, idem_key, rule_version)
+			  VALUES ($1, $2, 'pair:e2e-g5', $3, $4, $5, 'roll_count_statement', 1, $6, $7, $8::jsonb, repeat('a', 64), 'a', 'api', $9, $10, $11,
+			    now(), $9, $12, 'e2e')`, ids.New(), g.prog, ids.New(), g.coop, g.mkg, st.String(), st.String()+"|1", string(payload), ids.New(), ids.New(),
+				i, "e2e:"+st.String()); err != nil {
+				return err
+			}
+		}
+		return nil
+	}); err != nil {
+		t.Fatalf("bảng kê ở sổ song phương: %v", err)
 	}
 	eff := time.Now().UTC().Add(-2 * time.Hour).Truncate(time.Second)
 	g.hubA, g.hubB = ids.New(), ids.New()
@@ -418,8 +433,8 @@ func (g *g5) stepProgrammeData() {
 		"capacity_tons": "1200.000000", "used_tons": "1100.000000", "available_tons": "100.000000", "unit": "t"})
 	// DLP (L-05): mỗi phong bì × bên cấp một egress_event kênh valve ở tenant MKG (tenant phong bì), bên nhận = bên cấp.
 	if n := g.count(g.mkg, `SELECT count(*) FROM pf_metering.egress_event WHERE channel = 'valve' AND counterparty_ref = $1::uuid AND decision = 'allowed'`,
-		g.prog); n != len(g.plots)+3 {
-		t.Fatalf("egress valve ở tenant MKG: muốn %d, nhận %d", len(g.plots)+3, n)
+		g.prog); n != 3 {
+		t.Fatalf("egress valve ở tenant MKG (hai hub + sức chứa): muốn 3, nhận %d", n)
 	}
 
 	// MRV: danh mục seed → gửi → người khác duyệt; một minh chứng AWD (không nông hộ → không cần đồng ý) → xuất gói.
@@ -935,7 +950,7 @@ func (g *g5) stepRedelivery() {
 	if after := g.snapshot(); fmt.Sprint(after) != fmt.Sprint(snap) {
 		g.t.Fatalf("giao lặp đổi dữ liệu:\ntrước %v\nsau   %v", snap, after)
 	}
-	if len(g.pm.delivered) < len(g.plots)+3+4 {
+	if len(g.pm.delivered) < 3+4 {
 		g.t.Fatalf("kịch bản phải giao đủ sự kiện: %d", len(g.pm.delivered))
 	}
 }
@@ -944,7 +959,7 @@ func (g *g5) stepRedelivery() {
 func (g *g5) snapshot() map[string]int {
 	out := map[string]int{}
 	for _, tb := range []string{"pf_metering.usage_event", "pf_metering.egress_event", "pf_metering.egress_anomaly", "pf_metering.statement",
-		"pf_metering.statement_job", "pf_apiclient.export_job", "pf_apiclient.export_file", "pf_party.partner_read_log", "pf_cropcycle.collection_statement_view",
+		"pf_metering.statement_job", "pf_apiclient.export_job", "pf_apiclient.export_file", "pf_party.partner_read_log", "pf_apiclient.bilateral_record",
 		"pf_geo.hub_view", "pf_mrv.export_job", "pf_notify.notification", "shared.outbox"} {
 		for _, tid := range []uuid.UUID{g.prog, g.mkg, g.operator, g.factory, g.verifier} {
 			out[tb+"@"+tid.String()[:8]] = g.count(tid, "SELECT count(*) FROM "+tb)

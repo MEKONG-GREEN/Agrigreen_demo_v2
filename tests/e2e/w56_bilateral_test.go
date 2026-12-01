@@ -1,11 +1,13 @@
 package e2e
 
-// W5.6 (ADR-0034, kiến trúc v4.1 §38.2) đầu–cuối trong tiến trình, cả hai vùng: phía MKG là module mkg/fieldops THẬT
-// (cụm mkg, bộ điều hợp GatewayBilateral qua HTTP), phía nền tảng là cổng tích hợp THẬT (assembly.Build + router
-// Public của pf/apiclient, hàng đợi trong tiến trình) + pf/cooperative (App HTX) trên cụm pf.
+// W5.6 (ADR-0034, kiến trúc v4.1 §38.2) đầu–cuối trong tiến trình, cả hai vùng — từ NDC-MKG-VALVE-BILATERAL (#330) là
+// ĐƯỜNG DUY NHẤT MKG ghi → HTX phản hồi → MKG đọc: phía MKG là module mkg/fieldops THẬT (cụm mkg, bộ điều hợp
+// GatewayBilateral qua HTTP), phía nền tảng là cổng tích hợp THẬT (assembly.Build + router Public của pf/apiclient, hàng
+// đợi trong tiến trình) + pf/cooperative (App HTX) gọi cổng lõi BilateralHTX của pf/apiclient trên cụm pf.
 //
-//	van valve_export (MKG) → job fieldops_bilateral: chiếu + POST /v1/batches → sổ song phương pf_coop
+//	van valve_export (MKG) → job fieldops_bilateral: chiếu + POST /v1/batches → sổ song phương ở lõi pf_apiclient
 //	→ HTX thấy (và HTX khác không) → HTX xác nhận / phản đối → job dựng feed cặp → MKG kéo GET /v1/feeds/bilateral
+//	→ phản hồi của HTX áp vào đối soát chiều mua của MKG (htx_confirmation kênh platform, buyside_reconciliation)
 //	→ tổng kiểm ngày bilateral_day.v1: bản sao MKG = cổng (cả hai phía); chạy lại job là no-op (idempotent)
 //	→ HTX chấm dứt cặp → MKG ghi nhận cặp chấm dứt, bản ghi mới bị từ chối integration.pair_missing.
 
@@ -142,6 +144,18 @@ func (w *w56) valve(contract string, subject, order uuid.UUID, payload map[strin
 	}
 }
 
+// recon ghi đối soát chiều mua chờ HTX của một bảng kê ở cụm mkg (như fieldops khi xếp ghe/xe — RB-6).
+func (w *w56) recon(order, plot, htx, statement uuid.UUID, rolls int) {
+	if err := tenant.WithTenantTx(context.Background(), w.pg.Pool(w.t, migrations.MKG, dbadmin.Migrator), w.mkg, func(tx pgx.Tx) error {
+		_, err := tx.Exec(context.Background(), `INSERT INTO mkg_fieldops.buyside_reconciliation_current (tenant_id, order_id, plot_ref, htx_ref,
+		    statement_ref, statement_revision, mkg_rolls, mkg_roll_count_id, status)
+		  VALUES ($1, $2, $3, $4, $5, 1, $6, $7, 'pending')`, w.mkg, order, plot, htx, statement, rolls, ids.New())
+		return err
+	}); err != nil {
+		w.t.Fatalf("đối soát: %v", err)
+	}
+}
+
 func TestBilateralMKGToHTX_W56(t *testing.T) {
 	pg := pgtest.Get(t)
 	t.Setenv(apiclientport.EnvPepperPrefix+"1", strings.Repeat("p", apiclientport.MinPepperBytes))
@@ -170,8 +184,9 @@ func TestBilateralMKGToHTX_W56(t *testing.T) {
 	w.mod.RegisterAdmin(adm.Group("/v1", httpx.Authenticate(w.iss.Verifier()), httpx.RequireMFA(), idempotency.Middleware(pg.Pool(t, migrations.PF, "platform_api"))))
 	w.admin = httptest.NewServer(adm)
 	t.Cleanup(w.admin.Close)
-	w.coop = cooperative.New(pg.Pool(t, migrations.PF, dbadmin.AppPlatform), clk, cooperative.Deps{})
-	w.coop.UseBilateral(false, true)
+	platform := pg.Pool(t, migrations.PF, dbadmin.AppPlatform)
+	w.coop = cooperative.New(platform, clk, cooperative.Deps{})
+	w.coop.UseBilateral(apiclient.New(platform, clk, apiclient.Deps{}).BilateralHTX(), false, true)
 
 	key := w.onboard()
 	mkgMod := fieldops.New(pg.Pool(t, migrations.MKG, dbadmin.AppInternal), clk, fieldops.Options{
@@ -195,12 +210,14 @@ func TestBilateralMKGToHTX_W56(t *testing.T) {
 	order, st1, st2 := ids.New(), ids.New(), ids.New()
 	w.valve("collection_schedule", order, order, map[string]any{"schedule_ref": order.String(), "htx_ref": htx1.String(), "commune_code": "89123",
 		"window_from": "2026-10-10", "window_to": "2026-10-12", "status": "confirmed", "revision": 2})
+	plot1, plot2 := ids.New(), ids.New()
 	for _, s := range []struct {
-		ref   uuid.UUID
-		rolls int
-	}{{st1, 46}, {st2, 12}} {
+		ref, plot uuid.UUID
+		rolls     int
+	}{{st1, plot1, 46}, {st2, plot2, 12}} {
 		w.valve("htx_collection_statement", s.ref, order, map[string]any{"statement_ref": s.ref.String(), "htx_ref": htx1.String(),
-			"plot_ref": ids.New().String(), "season_ref": nil, "collected_on": "2026-10-09", "rolls": s.rolls, "revision": 1})
+			"plot_ref": s.plot.String(), "season_ref": nil, "collected_on": "2026-10-09", "rolls": s.rolls, "revision": 1})
+		w.recon(order, s.plot, htx1, s.ref, s.rolls)
 	}
 	// Bảng kê của HTX2 (chưa lập cặp với MKG) → từ chối integration.pair_missing.
 	st3 := ids.New()
@@ -224,23 +241,41 @@ func TestBilateralMKGToHTX_W56(t *testing.T) {
 		t.Fatalf("HTX2 không có cặp: %v %v", ps, err)
 	}
 	// HTX1 xác nhận st1, phản đối st2.
-	conf := func(st uuid.UUID, mkgRolls int, outcome, htxRolls, reason string) {
+	conf := func(st, plot uuid.UUID, mkgRolls int, outcome, htxRolls, reason string) {
 		raw := fmt.Sprintf(`{"confirmation_ref":%q,"statement_ref":%q,"statement_revision":1,"htx_ref":%q,"plot_ref":%q,"mkg_rolls":%d,`+
 			`"outcome":%q,"htx_rolls":%s,"reason":%s,"responded_at":"2026-10-09T17:00:00+07:00","supersedes_confirmation_ref":null}`,
-			ids.New(), st, htx1, ids.New(), mkgRolls, outcome, htxRolls, reason)
+			ids.New(), st, htx1, plot, mkgRolls, outcome, htxRolls, reason)
 		if _, _, err := w.coop.Bilateral().Confirm(w.htx(htx1), []byte(raw)); err != nil {
 			t.Fatalf("HTX %s: %v", outcome, err)
 		}
 	}
-	conf(st1, 46, "confirmed", "null", "null")
-	conf(st2, 12, "disputed", "10", `"Đếm lại tại bãi còn 10 cuộn"`)
+	conf(st1, plot1, 46, "confirmed", "null", "null")
+	conf(st2, plot2, 12, "disputed", "10", `"Đếm lại tại bãi còn 10 cuộn"`)
 	// Job dựng feed cặp (cmd/worker) rồi MKG kéo feed.
 	if _, err := w.mod.Service().BuildBilateral(ctx); err != nil {
 		t.Fatal(err)
 	}
 	// htx2 (chưa từng có cặp → 403 pair_missing) đã ghi trạng thái "không có cặp" từ lượt 1.
-	if r := sync("lượt 3"); r.Items != 5 || r.Pairs != 2 || r.Terminated != 0 {
-		t.Fatalf("lượt 3: kéo 5 mục của cặp HTX1: %+v", r)
+	if r := sync("lượt 3"); r.Items != 5 || r.Pairs != 2 || r.Terminated != 0 || r.Confirmations != 2 {
+		t.Fatalf("lượt 3: kéo 5 mục của cặp HTX1, áp 2 phản hồi của HTX: %+v", r)
+	}
+	// MKG đọc phản hồi: đối soát chiều mua của hai bảng kê đã có kết quả của HTX (kênh platform, evidence = confirmation_ref).
+	for _, c := range []struct {
+		st                uuid.UUID
+		status, outcome   string
+		htxRolls, mkgRoll int
+	}{{st1, "match", "confirmed", 46, 46}, {st2, "mismatch", "disputed", 10, 12}} {
+		var status, outcome, channel string
+		var htxRolls int
+		if err := tenant.WithTenantTx(ctx, w.pg.Pool(t, migrations.MKG, dbadmin.Migrator), w.mkg, func(tx pgx.Tx) error {
+			return tx.QueryRow(ctx, `SELECT r.status, r.outcome, r.htx_rolls, c.channel FROM mkg_fieldops.buyside_reconciliation_current r
+			  JOIN mkg_fieldops.htx_confirmation c ON c.id = r.confirmation_id WHERE r.statement_ref = $1`, c.st).Scan(&status, &outcome, &htxRolls, &channel)
+		}); err != nil {
+			t.Fatalf("đối soát %s: %v", c.st, err)
+		}
+		if status != c.status || outcome != c.outcome || htxRolls != c.htxRolls || channel != "platform" {
+			t.Fatalf("đối soát %s: %s %s %d %s", c.st, status, outcome, htxRolls, channel)
+		}
 	}
 	// Đối soát: tổng kiểm ngày bản sao MKG = cổng, cả hai phía; không bản ghi accepted nào thiếu trong feed.
 	today := clock.BusinessDate(time.Now())
@@ -250,7 +285,7 @@ func TestBilateralMKGToHTX_W56(t *testing.T) {
 		t.Fatalf("đối soát tổng kiểm ngày: %+v %v", c, err)
 	}
 	// Idempotent: chạy lại không gửi / không áp gì mới.
-	if r := sync("lượt 4"); r.Staged != 0 || r.Batches != 0 || r.Items != 0 {
+	if r := sync("lượt 4"); r.Staged != 0 || r.Batches != 0 || r.Items != 0 || r.Confirmations != 0 {
 		t.Fatalf("lượt lặp phải là no-op: %+v", r)
 	}
 	// HTX1 chấm dứt cặp → MKG ghi nhận; bản kê mới bị từ chối.

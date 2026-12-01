@@ -173,7 +173,7 @@ func newIntEnv(t *testing.T) *intEnv {
 
 // seedCollection dựng dữ liệu bên cấp tối thiểu cho collection_volume, ghi thẳng bảng của từng module
 // (mỗi module một vai, tenant bên cấp): đơn vị hành chính (pf/masterdata), thửa + nông hộ (pf/geo),
-// vụ + bảng kê thu gom hiện hành (pf/cropcycle). Xã 31117: 10 nông hộ tháng 2026-09 (= k mặc định 10 →
+// vụ (pf/cooperative) + bảng kê số cuộn ở sổ song phương của lõi (pf/apiclient, #330). Xã 31117: 10 nông hộ tháng 2026-09 (= k mặc định 10 →
 // công bố); xã 31120: 3 nông hộ tháng 2026-08 (< k → bị ẩn, không bao giờ trả).
 func (e *intEnv) seedCollection() {
 	t := e.t
@@ -244,17 +244,27 @@ func (e *intEnv) seedCollection() {
 		}
 		return nil
 	})
-	exec("cropcycle_app", func(tx pgx.Tx) error {
-		for _, p := range plots {
-			if _, err := tx.Exec(ctx, `INSERT INTO pf_cropcycle.collection_statement_view (tenant_id, statement_ref, cooperative_ref, plot_ref, season_ref,
-			    collected_on, rolls, revision, receipt_id, source_tenant_id, published_at, received_at)
-			  VALUES ($1, $2, $3, $4, $5, $6::date, 10, 1, $7, $8, $9, $9)`,
-				e.grantor, ids.New(), coop, p.ref, p.season, p.month, ids.New(), ids.New(), now.Add(-time.Hour)); err != nil {
+	// #330: bảng kê số cuộn ở sổ song phương của lõi (roll_count_statement bên a — MKG ghi qua cổng; ở đây ghi thẳng
+	// dưới ngữ cảnh tenant đối tác để qua WITH CHECK của chính sách hai bên).
+	mkg := ids.New()
+	if err := tenant.WithTenantTx(ctx, e.pg.Pool(t, migrations.PF, dbadmin.Migrator), mkg, func(tx pgx.Tx) error {
+		for i, p := range plots {
+			st := ids.New()
+			payload := fmt.Sprintf(`{"statement_ref":%q,"schedule_ref":null,"htx_ref":%q,"plot_ref":%q,"season_ref":%q,"collected_on":%q,"rolls":10,"revision":1}`,
+				st, coop, p.ref, p.season, p.month[:10])
+			if _, err := tx.Exec(ctx, `INSERT INTO pf_apiclient.bilateral_record (id, tenant_id, stream_key, pair_id, htx_node_id, counterparty_tenant_id,
+			    contract, contract_version, record_ref, business_key, payload, payload_sha256, author_side, channel, client_id, batch_id, item_index,
+			    event_time, actor_ref, idem_key, rule_version)
+			  VALUES ($1, $2, 'pair:seed', $3, $4, $5, 'roll_count_statement', 1, $6, $7, $8::jsonb, repeat('a', 64), 'a', 'api', $9, $10, $11,
+			    now(), $9, $12, 'seed')`, ids.New(), e.grantor, ids.New(), coop, mkg, st.String(), st.String()+"|1", payload, ids.New(), ids.New(), i,
+				"seed:"+st.String()); err != nil {
 				return err
 			}
 		}
 		return nil
-	})
+	}); err != nil {
+		t.Fatalf("seed sổ song phương: %v", err)
+	}
 }
 
 // onboard làm đúng thủ tục runbook public-api-onboarding: cấp quyền dp_collection_volume (bên cấp,
@@ -306,7 +316,7 @@ func (e *intEnv) count(tid uuid.UUID, q string, args ...any) int {
 }
 
 // Tích hợp G5 (A-2, A-3, P-06, P-10, M-05, D-01, D-04, X-03): cổng tích hợp THẬT (gốc lắp ráp Build +
-// integrationPorts thật: pf/metering, party/port/grantlookup, nguồn pf/cropcycle + pf/geo +
+// integrationPorts thật: pf/metering, party/port/grantlookup, nguồn pf/apiclient (sổ song phương) + pf/geo +
 // pf/masterdata) trên DB thật. Khóa phát qua Admin API của pf/apiclient, cấp quyền dp_collection_volume
 // qua Admin API của pf/party:
 //   - GET collection-volumes → 200, ô dưới k không bao giờ có (meta.suppressed_cells), một dòng

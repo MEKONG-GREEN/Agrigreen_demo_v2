@@ -18,6 +18,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/MEKONG-GREEN/Agrigreen_demo_v2/contracts/integration"
+	"github.com/MEKONG-GREEN/Agrigreen_demo_v2/internal/platform/apiclient"
 	apiclientport "github.com/MEKONG-GREEN/Agrigreen_demo_v2/internal/platform/apiclient/port"
 	"github.com/MEKONG-GREEN/Agrigreen_demo_v2/internal/platform/cooperative"
 	partyport "github.com/MEKONG-GREEN/Agrigreen_demo_v2/internal/platform/party/port"
@@ -31,8 +32,9 @@ import (
 	"github.com/MEKONG-GREEN/Agrigreen_demo_v2/migrations"
 )
 
-// bilateralEnv: cổng THẬT với port thật của hợp đồng song phương (sổ pf_coop của pf/cooperative) + phía HTX (module
-// pf/cooperative như api-platform, AG_BILATERAL_ALLOW_PROPOSED) + job dựng feed cặp trên module pf/apiclient của cổng.
+// bilateralEnv: cổng THẬT với port thật của hợp đồng song phương (sổ ở lõi pf_apiclient — #330) + phía HTX (module
+// pf/cooperative như api-platform, AG_BILATERAL_ALLOW_PROPOSED, gọi cổng lõi BilateralHTX của pf/apiclient trên pool
+// app_platform) + job dựng feed cặp trên module pf/apiclient của cổng.
 type bilateralEnv struct {
 	*ingestEnv
 	coop  *cooperative.Module
@@ -45,8 +47,9 @@ func newBilateralEnv(t *testing.T) *bilateralEnv {
 	if e.deps.Bilateral == nil {
 		t.Fatal("gốc lắp ráp phải nối sổ song phương (Ports.Bilateral)")
 	}
-	coop := cooperative.New(e.pg.Pool(t, migrations.PF, dbadmin.AppPlatform), clock.System{}, cooperative.Deps{})
-	coop.UseBilateral(false, true)
+	platform := e.pg.Pool(t, migrations.PF, dbadmin.AppPlatform)
+	coop := cooperative.New(platform, clock.System{}, cooperative.Deps{})
+	coop.UseBilateral(apiclient.New(platform, clock.System{}, apiclient.Deps{}).BilateralHTX(), false, true)
 	e.mod.UseBilateral(e.deps.Bilateral)
 	return &bilateralEnv{ingestEnv: e, coop: coop, owner: e.grantor}
 }
@@ -150,17 +153,17 @@ func (b *bilateralEnv) submit(key, contract string, items ...map[string]any) [][
 	return out
 }
 
-// countRows đếm dòng sổ song phương thấy được dưới vai r_cooperative ở (tenant, Nút) — chính sách hai bên.
+// countRows đếm dòng sổ song phương thấy được dưới vai r_apiclient ở (tenant, Nút) — chính sách hai bên.
 func (b *bilateralEnv) countRows(tid, node uuid.UUID) int {
 	b.t.Helper()
 	var n int
-	pool := db.ForModule(b.pg.Pool(b.t, migrations.PF, dbadmin.AppPlatform), db.Module("pf/cooperative"))
+	pool := db.ForModule(b.pg.Pool(b.t, migrations.PF, dbadmin.AppPlatform), db.Module("pf/apiclient"))
 	ctx := context.Background()
 	if node != uuid.Nil {
 		ctx = as(tid, node)
 	}
 	if err := tenant.WithTenantTx(ctx, pool, tid, func(tx pgx.Tx) error {
-		return tx.QueryRow(ctx, `SELECT count(*) FROM pf_coop.bilateral_record`).Scan(&n)
+		return tx.QueryRow(ctx, `SELECT count(*) FROM pf_apiclient.bilateral_record`).Scan(&n)
 	}); err != nil {
 		b.t.Fatal(err)
 	}
@@ -173,7 +176,7 @@ func isCode(err error, code string) bool {
 }
 
 // W5.6 (ADR-0034, kiến trúc v4.1 §38.2) trên cổng THẬT + DB thật, đầu–cuối trong tiến trình:
-//   - MKG gửi lịch gom + bảng kê số cuộn qua nạp theo lô → port THẬT (sổ song phương pf_coop); chưa lập cặp → rejected
+//   - MKG gửi lịch gom + bảng kê số cuộn qua nạp theo lô → port THẬT (sổ song phương ở lõi pf_apiclient); chưa lập cặp → rejected
 //     integration.pair_missing; khóa nghiệp vụ idempotent (cùng nội dung accepted, khác nội dung business_key_conflict);
 //   - chỉ hai bên thấy: HTX của cặp thấy (App HTX), HTX khác cùng tenant, cán bộ KN khác Nút cùng tenant, đối tác khác
 //     không thấy (chính sách p_pair ở DB + kiểm cặp ở cổng); bên MKG không ghi được bản ghi bên b;
@@ -242,9 +245,9 @@ func TestBilateralPairFlow_W56Integration(t *testing.T) {
 		}
 	}
 	// Bên MKG không ghi được bản ghi bên b (WITH CHECK).
-	mkgDB := db.ForModule(b.pg.Pool(t, migrations.PF, dbadmin.AppPublic), db.Module("pf/cooperative"))
+	mkgDB := db.ForModule(b.pg.Pool(t, migrations.PF, dbadmin.AppPublic), db.Module("pf/apiclient"))
 	err = tenant.WithTenantTx(ctx, mkgDB, mkg, func(tx pgx.Tx) error {
-		_, err := tx.Exec(ctx, `INSERT INTO pf_coop.bilateral_record (id, tenant_id, stream_key, pair_id, htx_node_id, counterparty_tenant_id, contract,
+		_, err := tx.Exec(ctx, `INSERT INTO pf_apiclient.bilateral_record (id, tenant_id, stream_key, pair_id, htx_node_id, counterparty_tenant_id, contract,
 		    contract_version, record_ref, business_key, payload, payload_sha256, author_side, channel, event_time, actor_ref, idem_key, rule_version)
 		  VALUES ($1, $2, 'pair:x', $3, $4, $5, 'htx_roll_confirmation', 1, 'k', 'k', '{}', repeat('a', 64), 'b', 'app', now(), $1, $6, 'x')`,
 			ids.New(), b.owner, pair.PairID, htx1, mkg, "forge:"+ids.New().String())
@@ -420,7 +423,7 @@ func TestBilateralDailyChecksums_W57Integration(t *testing.T) {
 	var lines []string
 	owner := b.pg.Pool(t, migrations.PF, dbadmin.Migrator)
 	if err := tenant.WithTenantTx(context.Background(), owner, partner, func(tx pgx.Tx) error {
-		rows, err := tx.Query(context.Background(), `SELECT business_key, contract_version, payload_sha256 FROM pf_coop.bilateral_record
+		rows, err := tx.Query(context.Background(), `SELECT business_key, contract_version, payload_sha256 FROM pf_apiclient.bilateral_record
 		  WHERE counterparty_tenant_id = $1 AND contract = 'roll_count_statement'`, partner)
 		if err != nil {
 			return err

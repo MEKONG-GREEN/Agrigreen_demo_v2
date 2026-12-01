@@ -7,8 +7,6 @@
 # Import của D-02, D-08 (hệ → port lõi) đúng hướng mô hình nên không có mục import; phần khái niệm MKG trong lõi của
 # D-02 là D-40, chỗ gốc lắp ráp nối nguồn HTX/CGH cho báo cáo lõi (D-08) là mục wire.
 couplings:
-  - {rule: import, from: internal/platform/cropcycle/app/service.go, to: internal/platform/cooperative/port, ref: D-01}
-  - {rule: import, from: internal/platform/cropcycle/module.go, to: internal/platform/cooperative/port, ref: D-01}
   - {rule: name, from: internal/platform/party/module.go, to: ValveGrants, ref: D-40}
   - {rule: name, from: internal/platform/party/port/sharing.go, to: ValveGrants, ref: D-40}
   - {rule: name, from: internal/platform/party/port/sharing.go, to: htx_collection_responses, ref: D-40}
@@ -18,6 +16,4 @@ couplings:
   - {rule: wire, from: cmd/api-platform/assembly/consumers.go, to: cgh+htx+mkg, ref: D-09 D-21 D-24}
   - {rule: wire, from: cmd/api-platform/assembly/modules.go, to: cgh+htx+mkg, ref: D-09 D-10}
   - {rule: wire, from: cmd/api-platform/assembly/wiring.go, to: htx+mkg, ref: D-09}
-  - {rule: wire, from: cmd/integration-gateway/assembly/assembly.go, to: htx+mkg, ref: D-10}
-  - {rule: wire, from: cmd/worker/feeds.go, to: htx+mkg, ref: D-10}
   - {rule: wire, from: cmd/worker/reports.go, to: cgh+htx, ref: D-06 D-08}
